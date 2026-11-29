@@ -2,7 +2,7 @@ import {
   state, currentUser, isAdmin, isUnlimited, saveConfig,
   setUserCredits, setUserStatus, deleteUser, createUserByAdmin, resetAllCreditsNow,
   resetUserPassword, connectSync, disconnectSync, pullSync, pushSync, testSyncConnection,
-  syncInfo, REPO_OWNER, REPO_NAME, DATA_BRANCH,
+  syncInfo, REPO_OWNER, REPO_NAME, DATA_BRANCH, fetchUserChats,
 } from '../db.js';
 import { icon } from '../icons.js';
 import { avatarSvg } from '../avatars.js';
@@ -88,6 +88,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         <td><span class="badge ${disabled ? 'danger' : 'ok'}">${disabled ? '已禁用' : '正常'}</span></td>
         <td>
           <div class="row-actions">
+            <button class="btn sm" data-act="view-chats" data-id="${u.id}">对话</button>
             ${self ? '' : `<button class="btn sm" data-act="toggle-status" data-id="${u.id}">${disabled ? '启用' : '禁用'}</button>`}
             <button class="btn sm" data-act="reset-pw" data-id="${u.id}">重置密码</button>
             ${self ? '' : `<button class="btn sm danger" data-act="delete-user" data-id="${u.id}">删除</button>`}
@@ -109,6 +110,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
   }
 
   function usersPanel() {
+    const s = syncInfo();
     const users = [...state.users].sort((a, b) => {
       const ra = a.role === 'admin' ? 0 : 1;
       const rb = b.role === 'admin' ? 0 : 1;
@@ -116,10 +118,17 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     });
     return `
       <div class="section">
+        <div class="status-line" style="margin-bottom:14px">
+          <span class="status-dot ${s.connected ? 'on' : 'off'}"></span>
+          <span style="flex:1;min-width:0">${s.connected
+            ? `云端已连接 ${escapeHtml(s.owner)}/${escapeHtml(s.repo)}：所有注册用户的账号与对话数据都上传至 GitHub，可在此查看。`
+            : '本地模式：用户数据仅保存在各自设备。请到「数据同步」配置 GitHub 并开启共享，之后所有注册用户的数据都会自动上传。'}</span>
+          ${s.connected ? '<button class="btn sm" data-act="refresh-users" type="button">刷新云端数据</button>' : ''}
+        </div>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
           <div>
             <h3 class="section-title" style="margin:0">用户（${users.length}）</h3>
-            <p class="tiny muted" style="margin:5px 0 0">每月 1 号自动把普通用户积分刷新为 ${state.config.monthlyCredits}。1 积分 = 10 令牌。</p>
+            <p class="tiny muted" style="margin:5px 0 0">每月 1 号自动把普通用户积分刷新为 ${state.config.monthlyCredits}。1 积分 = 10 令牌。点「对话」可查看该用户上传到云端的聊天数据。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm" data-act="toggle-add">${showAddForm ? '收起表单' : '新增用户'}</button>
@@ -243,6 +252,53 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
       </div>`;
   }
 
+  async function viewUserChats(u) {
+    const s = syncInfo();
+    const cw = document.createElement('div');
+    cw.className = 'modal-backdrop';
+    cw.innerHTML = `
+      <div class="modal" style="width:min(760px,100%)">
+        <div class="modal-head">
+          <h2 style="word-break:break-all">对话数据 · ${escapeHtml(u.username)}</h2>
+          <button class="icon-btn" data-close title="关闭">${icon('close')}</button>
+        </div>
+        <div class="modal-body"><p class="section-desc">正在读取${s.connected ? ' GitHub 云端' : '本设备'}数据…</p></div>
+      </div>`;
+    document.body.appendChild(cw);
+    const closeViewer = () => cw.remove();
+    cw.addEventListener('click', (e) => {
+      if (e.target === cw || e.target.closest('[data-close]')) closeViewer();
+    });
+
+    const body = cw.querySelector('.modal-body');
+    let chats;
+    try {
+      chats = await fetchUserChats(u.id);
+    } catch (err) {
+      body.innerHTML = `<div class="alert warn">${icon('alert')}<div>${escapeHtml(err.message || '读取失败')}</div></div>`;
+      return;
+    }
+    const msgCount = c => Array.isArray(c.messages) ? c.messages.length : 0;
+    const totalMsgs = chats.reduce((a, c) => a + msgCount(c), 0);
+    if (!chats.length) {
+      body.innerHTML = `<p class="section-desc">该用户暂无对话数据。${s.connected ? '用户开始聊天后，对话会自动上传到 GitHub。' : '当前为本地模式，只能看到本设备上的数据；配置 GitHub 同步后可查看所有用户数据。'}</p>`;
+      return;
+    }
+    body.innerHTML = `
+      <p class="section-desc" style="margin-top:0">共 ${chats.length} 个对话 · ${totalMsgs} 条消息 · 累计 ${fmtNum(u.totalTokens || 0)} 令牌${s.connected ? ' · 数据来源：GitHub 云端' : ' · 数据来源：本设备'}</p>
+      ${chats.map(c => `
+        <details class="cv-chat">
+          <summary><span class="cv-title">${escapeHtml(c.title || '未命名对话')}</span><span class="tiny muted">${msgCount(c)} 条 · ${fmtDateTime(c.updatedAt || c.createdAt)}</span></summary>
+          <div class="cv-msgs">
+            ${(Array.isArray(c.messages) ? c.messages : []).map(m => `
+              <div class="cv-msg">
+                <div class="cv-role ${m.role === 'user' ? 'user' : 'ai'}">${m.role === 'user' ? '用户' : 'AI'}</div>
+                <div class="cv-text">${escapeHtml(String(m.content ?? '').length > 3000 ? `${String(m.content).slice(0, 3000)}…（过长已截断）` : String(m.content ?? ''))}</div>
+              </div>`).join('')}
+          </div>
+        </details>`).join('')}`;
+  }
+
   function renderPanel() {
     if (tab === 'users') panel.innerHTML = usersPanel();
     else if (tab === 'model') panel.innerHTML = modelPanel();
@@ -278,6 +334,27 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     if (tab === 'users') {
       const toggleAdd = panel.querySelector('[data-act="toggle-add"]');
       toggleAdd?.addEventListener('click', () => { showAddForm = !showAddForm; renderPanel(); });
+
+      panel.querySelector('[data-act="refresh-users"]')?.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try {
+          await pullSync();
+          toast('已拉取最新云端数据', 'success');
+          onChanged?.();
+          renderPanel();
+        } catch (err) {
+          toast(err.message || '拉取失败', 'error');
+        } finally {
+          e.target.disabled = false;
+        }
+      });
+
+      panel.querySelectorAll('[data-act="view-chats"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const u = state.users.find(x => x.id === btn.dataset.id);
+          if (u) viewUserChats(u);
+        });
+      });
 
       panel.querySelector('[data-act="reset-all"]')?.addEventListener('click', async () => {
         const ok = await confirmDialog({

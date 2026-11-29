@@ -3,7 +3,7 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '3.0.0';
 export const APP_NAME = 'Code';
 export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026@163.com';
 export const DEFAULT_ADMIN_PASSWORD = '20141230';
@@ -67,7 +67,8 @@ export const DEFAULT_SYNC = {
   repo: REPO_NAME,
   branch: DATA_BRANCH,
   token: '',
-  shared: false,
+  // 默认共享：管理员配置一次后，所有注册用户的设备自动连接同一份云端数据
+  shared: true,
 };
 
 export const state = {
@@ -362,6 +363,25 @@ export async function loadChats(userId) {
   try {
     localStorage.setItem(KEYS.chats + userId, JSON.stringify(state.chats));
   } catch { /* ignore */ }
+}
+
+/**
+ * 管理员查看任意用户的对话数据。
+ * 云端模式直接读取 GitHub 上 chats/<userId>.json；本地模式读取本设备缓存。
+ */
+export async function fetchUserChats(userId) {
+  if (ghRef) {
+    try {
+      const remote = await ghRef.getJson(`chats/${userId}.json`, null);
+      if (remote && Array.isArray(remote.chats)) return remote.chats;
+      return [];
+    } catch (e) {
+      console.warn('[sync] 读取用户对话失败', e);
+      throw new Error(`读取云端对话失败：${e.message}`);
+    }
+  }
+  const local = readJson(KEYS.chats + userId, null);
+  return Array.isArray(local) ? local : [];
 }
 
 export async function login(email, password) {

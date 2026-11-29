@@ -712,6 +712,24 @@ html[data-theme="plain"] .seg button.active { background: #fff; box-shadow: 0 2p
   white-space: pre-wrap; word-break: break-word; font-family: inherit;
 }
 
+/* 管理员查看用户对话 */
+.cv-chat { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.cv-chat summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 10px 14px; cursor: pointer; font-size: 13px; list-style: none;
+  background: var(--surface-2, rgba(127,127,127,.05));
+}
+.cv-chat summary::-webkit-details-marker { display: none; }
+.cv-chat summary::before { content: '▸'; flex: none; color: var(--muted); transition: transform .15s; }
+.cv-chat[open] summary::before { transform: rotate(90deg); }
+.cv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cv-msgs { padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; }
+.cv-msg { display: flex; gap: 10px; align-items: flex-start; }
+.cv-role { flex: none; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; margin-top: 1px; }
+.cv-role.user { background: rgba(91,140,255,.16); color: #5b8cff; }
+.cv-role.ai { background: rgba(168,85,247,.14); color: #a855f7; }
+.cv-text { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+
 .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .theme-card {
   border: 2px solid var(--border);
