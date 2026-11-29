@@ -81,6 +81,7 @@ app.whenReady().then(async () => {
     backgroundColor: '#05060a',
     autoHideMenuBar: true,
     title: 'Code · AI 编程助手',
+    icon: path.join(ROOT, 'assets', 'icon-512.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -103,6 +104,7 @@ app.whenReady().then(async () => {
         height: 860,
         backgroundColor: '#05060a',
         autoHideMenuBar: true,
+        icon: path.join(ROOT, 'assets', 'icon-512.png'),
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: false },
       });
       mainWindow.loadURL(`http://127.0.0.1:${port}/`);

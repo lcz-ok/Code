@@ -705,6 +705,12 @@ html[data-theme="plain"] .seg button.active { background: #fff; box-shadow: 0 2p
 .section:last-child { margin-bottom: 0; }
 .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 0 0 12px; }
 .section-desc { font-size: 12.5px; color: var(--muted); line-height: 1.6; margin: -4px 0 14px; }
+.update-notes {
+  max-height: 240px; overflow-y: auto; margin: 0 0 16px; padding: 12px 14px;
+  background: var(--surface-2, rgba(127,127,127,.06)); border: 1px solid var(--border);
+  border-radius: 10px; font-size: 12.5px; line-height: 1.7; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; font-family: inherit;
+}
 
 .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .theme-card {

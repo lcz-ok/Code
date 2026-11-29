@@ -99,3 +99,6 @@ app/src/main/assets/public
 app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
+
+# Gradle wrapper 必须纳入版本控制（全局 gitignore 忽略了 *.jar）
+!gradle/wrapper/gradle-wrapper.jar

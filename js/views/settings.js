@@ -7,6 +7,7 @@ import { AVATARS, avatarSvg } from '../avatars.js';
 import { applyTheme, currentTheme } from '../theme.js';
 import { escapeHtml, fmtNum, toast, nextMonthFirst } from '../util.js';
 import { openAdmin } from './admin.js';
+import { manualCheckUpdate } from '../update.js';
 
 export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
   const user = currentUser();
@@ -92,6 +93,10 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
             <a class="btn sm" href="https://github.com/${REPO_OWNER}/${REPO_NAME}" target="_blank" rel="noopener noreferrer">GitHub ${icon('external')}</a>
           </div>
           <div class="switch-row">
+            <div class="sr-text"><div class="sr-title">软件更新</div><div class="sr-desc">启动时自动检测新版本，也可手动检测</div></div>
+            <button class="btn sm" id="check-update" type="button">${icon('refresh')} 检查更新</button>
+          </div>
+          <div class="switch-row">
             <div class="sr-text"><div class="sr-title">数据存储</div><div class="sr-desc">${sync.mode === 'github' ? `已连接 GitHub：${escapeHtml(sync.owner)}/${escapeHtml(sync.repo)} · ${escapeHtml(sync.branch)}` : '本地浏览器存储（可在管理后台连接 GitHub 云端）'}</div></div>
             <span class="badge ${sync.mode === 'github' ? 'ok' : 'neutral'}">${sync.mode === 'github' ? '云端' : '本地'}</span>
           </div>
@@ -144,6 +149,11 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
     if (e.target.closest('#open-admin')) {
       close();
       openAdmin(document.getElementById('overlay-root'), { onClose: () => {}, onChanged });
+      return;
+    }
+
+    if (e.target.closest('#check-update')) {
+      manualCheckUpdate();
       return;
     }
 

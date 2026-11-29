@@ -1,4 +1,4 @@
-const CACHE = 'code-shell-v1';
+const CACHE = 'code-shell-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -12,12 +12,14 @@ const ASSETS = [
   './js/theme.js',
   './js/util.js',
   './js/icons.js',
+  './js/avatars.js',
+  './js/update.js',
   './js/views/auth.js',
   './js/views/chat.js',
   './js/views/settings.js',
   './js/views/admin.js',
   './manifest.webmanifest',
-  './assets/icon.svg',
+  './assets/icon-192.png',
 ];
 
 self.addEventListener('install', (event) => {

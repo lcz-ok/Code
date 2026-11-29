@@ -3,7 +3,7 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '2.0.0';
 export const APP_NAME = 'Code';
 export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026@163.com';
 export const DEFAULT_ADMIN_PASSWORD = '20141230';

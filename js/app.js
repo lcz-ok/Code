@@ -3,6 +3,7 @@ import { renderAuth } from './views/auth.js';
 import { renderChatApp } from './views/chat.js';
 import { applyTheme } from './theme.js';
 import { copyText, toast } from './util.js';
+import { autoCheckUpdate } from './update.js';
 
 const app = document.getElementById('app');
 
@@ -49,6 +50,7 @@ async function boot() {
   }
   route();
   registerSW();
+  autoCheckUpdate();
 }
 
 boot();
