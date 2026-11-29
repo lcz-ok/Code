@@ -3,9 +3,23 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ROOT = app.isPackaged
-  ? path.join(process.resourcesPath, 'www')
-  : path.join(__dirname, 'www');
+function resolveRoot() {
+  const candidates = app.isPackaged
+    ? [
+        path.join(app.getAppPath(), 'www'),
+        path.join(process.resourcesPath, 'www'),
+        path.join(app.getAppPath(), '..', 'www'),
+      ]
+    : [path.join(__dirname, 'www'), path.join(__dirname, '..', 'www')];
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(path.join(dir, 'index.html'))) return dir;
+    } catch { /* ignore */ }
+  }
+  return candidates[0];
+}
+
+const ROOT = resolveRoot();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -71,6 +85,8 @@ app.whenReady().then(async () => {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // 只加载本地打包页面；关闭同源策略以便直连用户配置的 AI 接口（避免 CORS 限制）
+      webSecurity: false,
     },
   });
 
@@ -87,7 +103,7 @@ app.whenReady().then(async () => {
         height: 860,
         backgroundColor: '#05060a',
         autoHideMenuBar: true,
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: false },
       });
       mainWindow.loadURL(`http://127.0.0.1:${port}/`);
     }

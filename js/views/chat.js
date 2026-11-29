@@ -8,14 +8,11 @@ import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
 import { applyTheme, currentTheme, normalizeTheme } from '../theme.js';
 import { icon, LOGO_SVG } from '../icons.js';
+import { avatarSvg } from '../avatars.js';
 import { $, escapeHtml, uid, fmtTime, fmtNum, toast, confirmDialog } from '../util.js';
 
 let abortCtrl = null;
 let streaming = false;
-
-function initialOf(user) {
-  return escapeHtml((user?.displayName || user?.username || 'U').trim().charAt(0).toUpperCase());
-}
 
 function shellHtml(user, admin) {
   const theme = currentTheme();
@@ -151,9 +148,9 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     const u = currentUser();
     if (!u) return;
     const av = $('#user-avatar');
-    if (av) av.textContent = initialOf(u);
+    if (av) av.innerHTML = avatarSvg(u.avatar);
     const name = $('#user-name');
-    if (name) name.textContent = u.displayName || u.username;
+    if (name) name.textContent = u.username;
     const role = $('#user-role');
     if (role) {
       const badge = u.role === 'admin'
@@ -190,7 +187,7 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
 
   const welcomeHtml = () => {
     const u = currentUser();
-    const name = escapeHtml(u?.displayName || u?.username || '');
+    const name = escapeHtml(u?.username || '');
     return `
       <div class="welcome">
         <div class="w-logo">${LOGO_SVG}</div>
@@ -244,7 +241,7 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     meta.push(`<span>${fmtTime(m.ts)}</span>`);
 
     return `<div class="msg ${isUser ? 'user' : 'ai'}" id="msg-${m.id}">
-      <div class="msg-avatar">${isUser ? initialOf(currentUser()) : 'AI'}</div>
+      <div class="msg-avatar">${isUser ? avatarSvg(currentUser()?.avatar) : 'AI'}</div>
       <div class="msg-body">${body}<div class="msg-meta">${meta.join('')}</div></div>
     </div>`;
   };

@@ -1,10 +1,11 @@
 import { GitHubAPI, fetchSharedSyncConfig } from './github.js';
 import { makePasswordRecord, verifyPassword } from './crypto.js';
-import { uid, monthKey, isValidUsername, toast } from './util.js';
+import { uid, monthKey, isValidEmail, toast } from './util.js';
+import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
 export const APP_VERSION = '1.0.0';
 export const APP_NAME = 'Code';
-export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026';
+export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026@163.com';
 export const DEFAULT_ADMIN_PASSWORD = '20141230';
 
 function detectDeployTarget() {
@@ -122,6 +123,21 @@ function mergeConfig(raw) {
   return base;
 }
 
+function migrateUsers() {
+  let changed = false;
+  for (const user of state.users) {
+    if (!AVATAR_IDS.includes(user.avatar)) {
+      user.avatar = randomAvatarId();
+      changed = true;
+    }
+    if (user.displayName !== user.username) {
+      user.displayName = user.username;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function persistUsers() {
   writeJson(KEYS.users, state.users);
 }
@@ -184,6 +200,7 @@ export async function initDB() {
   state.config = mergeConfig(readJson(KEYS.config, null));
   state.users = readJson(KEYS.users, []);
   if (!Array.isArray(state.users)) state.users = [];
+  migrateUsers();
   state.sessionId = localStorage.getItem(KEYS.session) || null;
 
   const localSync = readJson(KEYS.sync, null);
@@ -246,20 +263,33 @@ export async function initDB() {
 }
 
 async function ensureAdmin() {
-  const hasAdmin = state.users.some(u => u.role === 'admin');
-  if (hasAdmin) return;
-  const existing = state.users.find(u => u.username === DEFAULT_ADMIN_USERNAME);
+  const adminEmail = DEFAULT_ADMIN_USERNAME.toLowerCase();
+  const existing = state.users.find(u => String(u.username).toLowerCase() === adminEmail);
   if (existing) {
     existing.role = 'admin';
     existing.unlimited = true;
-    if (existing.status !== 'disabled') existing.status = 'active';
+    if (existing.status === 'disabled') existing.status = 'active';
+    if (!AVATAR_IDS.includes(existing.avatar)) existing.avatar = 'a1';
     return;
   }
+
+  const legacy = state.users.find(u => String(u.username).toLowerCase() === 'lczdyx2026');
+  if (legacy) {
+    legacy.username = DEFAULT_ADMIN_USERNAME;
+    legacy.displayName = DEFAULT_ADMIN_USERNAME;
+    legacy.role = 'admin';
+    legacy.unlimited = true;
+    legacy.status = 'active';
+    if (!AVATAR_IDS.includes(legacy.avatar)) legacy.avatar = 'a1';
+    return;
+  }
+
   const record = await makePasswordRecord(DEFAULT_ADMIN_PASSWORD);
   state.users.unshift({
     id: uid('u'),
     username: DEFAULT_ADMIN_USERNAME,
-    displayName: '管理员',
+    displayName: DEFAULT_ADMIN_USERNAME,
+    avatar: 'a1',
     role: 'admin',
     unlimited: true,
     status: 'active',
@@ -334,11 +364,12 @@ export async function loadChats(userId) {
   } catch { /* ignore */ }
 }
 
-export async function login(username, password) {
-  const name = String(username || '').trim();
-  if (!name) throw new Error('请输入账号');
-  const user = state.users.find(u => u.username.toLowerCase() === name.toLowerCase());
-  if (!user) throw new Error('账号不存在');
+export async function login(email, password) {
+  const mail = String(email || '').trim();
+  if (!mail) throw new Error('请输入邮箱账号');
+  if (!isValidEmail(mail)) throw new Error('请输入有效的邮箱地址');
+  const user = state.users.find(u => String(u.username).toLowerCase() === mail.toLowerCase());
+  if (!user) throw new Error('该邮箱尚未注册');
   if (user.status === 'disabled') throw new Error('该账号已被禁用，请联系管理员');
   const ok = await verifyPassword(password, user);
   if (!ok) throw new Error('密码错误');
@@ -349,19 +380,20 @@ export async function login(username, password) {
   return user;
 }
 
-export async function register({ username, password, displayName }) {
+export async function register({ email, password, avatar }) {
   if (!state.config.registrationOpen) throw new Error('当前暂未开放注册，请联系管理员');
-  const name = String(username || '').trim();
-  if (!isValidUsername(name)) throw new Error('用户名需为 3–20 位字母、数字、下划线或中文');
+  const mail = String(email || '').trim();
+  if (!isValidEmail(mail)) throw new Error('请输入有效的邮箱地址');
   if (String(password || '').length < 6) throw new Error('密码至少需要 6 位');
-  if (state.users.some(u => u.username.toLowerCase() === name.toLowerCase())) {
-    throw new Error('该用户名已被注册');
+  if (state.users.some(u => String(u.username).toLowerCase() === mail.toLowerCase())) {
+    throw new Error('该邮箱已被注册');
   }
   const record = await makePasswordRecord(password);
   const user = {
     id: uid('u'),
-    username: name,
-    displayName: String(displayName || '').trim() || name,
+    username: mail,
+    displayName: mail,
+    avatar: AVATAR_IDS.includes(avatar) ? avatar : randomAvatarId(),
     role: 'user',
     unlimited: false,
     status: 'active',
@@ -498,18 +530,19 @@ export function deleteUser(userId) {
   saveUsers();
 }
 
-export async function createUserByAdmin({ username, password, displayName, credits }) {
-  const name = String(username || '').trim();
-  if (!isValidUsername(name)) throw new Error('用户名需为 3–20 位字母、数字、下划线或中文');
+export async function createUserByAdmin({ email, password, credits }) {
+  const mail = String(email || '').trim();
+  if (!isValidEmail(mail)) throw new Error('请输入有效的邮箱地址');
   if (String(password || '').length < 6) throw new Error('密码至少需要 6 位');
-  if (state.users.some(u => u.username.toLowerCase() === name.toLowerCase())) {
-    throw new Error('该用户名已存在');
+  if (state.users.some(u => String(u.username).toLowerCase() === mail.toLowerCase())) {
+    throw new Error('该邮箱已存在');
   }
   const record = await makePasswordRecord(password);
   const user = {
     id: uid('u'),
-    username: name,
-    displayName: String(displayName || '').trim() || name,
+    username: mail,
+    displayName: mail,
+    avatar: randomAvatarId(),
     role: 'user',
     unlimited: false,
     status: 'active',
@@ -523,6 +556,15 @@ export async function createUserByAdmin({ username, password, displayName, credi
     ...record,
   };
   state.users.push(user);
+  saveUsers();
+  return user;
+}
+
+export function setUserAvatar(userId, avatarId) {
+  if (!AVATAR_IDS.includes(avatarId)) throw new Error('无效的头像');
+  const user = findUser(userId);
+  if (!user) throw new Error('用户不存在');
+  user.avatar = avatarId;
   saveUsers();
   return user;
 }

@@ -116,6 +116,10 @@ export function isValidUsername(name) {
   return /^[A-Za-z0-9_\u4e00-\u9fa5]{3,20}$/.test(name);
 }
 
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim());
+}
+
 export function monthKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }

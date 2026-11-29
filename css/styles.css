@@ -4,6 +4,7 @@
    ============================================================ */
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -382,7 +383,24 @@ html[data-theme="plain"] .tab.active { background: #fff; box-shadow: 0 2px 8px r
   display: grid; place-items: center;
   font-weight: 700; font-size: 14px; color: #fff;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  overflow: hidden;
 }
+.avatar svg, .msg .msg-avatar svg { width: 100%; height: 100%; display: block; }
+.avatar-lg { width: 64px; height: 64px; border-radius: 18px; }
+
+.avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.avatar-opt {
+  border: 2px solid transparent;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  aspect-ratio: 1 / 1;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.avatar-opt svg { width: 100%; height: 100%; display: block; }
+.avatar-opt:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.avatar-opt.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .user-meta { flex: 1; min-width: 0; }
 .user-meta .uname { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .user-meta .urole { font-size: 11px; color: var(--faint); display: flex; align-items: center; gap: 5px; margin-top: 1px; }
@@ -458,6 +476,7 @@ html[data-theme="plain"] .topbar {
   width: 32px; height: 32px; border-radius: 9px; flex: none;
   display: grid; place-items: center; font-size: 12.5px; font-weight: 700;
   background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+  overflow: hidden;
 }
 .msg.ai .msg-avatar { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border: 0; box-shadow: 0 6px 18px rgba(91,140,255,.28); }
 .msg .msg-body { min-width: 0; max-width: 100%; }
@@ -866,6 +885,7 @@ html[data-theme="plain"] .alert.warn { color: #92400e; }
   .kv-grid { grid-template-columns: 1fr 1fr; }
   .form-row { grid-template-columns: 1fr; }
   .theme-grid { grid-template-columns: 1fr; }
+  .avatar-grid { grid-template-columns: repeat(4, 1fr); }
   .auth-card { padding: 26px 20px 22px; }
   .toast-root { bottom: 18px; }
 }

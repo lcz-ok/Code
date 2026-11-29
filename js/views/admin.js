@@ -5,6 +5,7 @@ import {
   syncInfo, REPO_OWNER, REPO_NAME, DATA_BRANCH,
 } from '../db.js';
 import { icon } from '../icons.js';
+import { avatarSvg } from '../avatars.js';
 import { escapeHtml, fmtNum, fmtDateTime, toast, confirmDialog } from '../util.js';
 import { testModel } from '../ai.js';
 
@@ -57,7 +58,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
   });
 
   function avatarFor(u) {
-    return escapeHtml((u.displayName || u.username || '?').trim().charAt(0).toUpperCase());
+    return avatarSvg(u.avatar);
   }
 
   function userRow(u) {
@@ -76,8 +77,8 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
           <div class="tbl-user">
             <div class="avatar">${avatarFor(u)}</div>
             <div>
-              <div class="tu-name">${escapeHtml(u.displayName || u.username)}${self ? ' <span class="muted tiny">（我）</span>' : ''}</div>
-              <div class="tu-sub">@${escapeHtml(u.username)} · 注册于 ${fmtDateTime(u.createdAt)}</div>
+              <div class="tu-name">${escapeHtml(u.username)}${self ? ' <span class="muted tiny">（我）</span>' : ''}</div>
+              <div class="tu-sub">注册于 ${fmtDateTime(u.createdAt)} · 账号不可修改</div>
             </div>
           </div>
         </td>
@@ -98,10 +99,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
   function addUserForm() {
     return `
       <form id="add-user-form" style="border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--field);margin-bottom:16px">
-        <div class="form-row">
-          <div class="field"><label>账号</label><input class="input" name="username" placeholder="3–20 位字母 / 数字 / 中文" required /></div>
-          <div class="field"><label>昵称（可选）</label><input class="input" name="displayName" placeholder="显示名称" /></div>
-        </div>
+        <div class="field"><label>邮箱账号</label><input class="input" name="email" type="email" placeholder="name@example.com" required /></div>
         <div class="form-row">
           <div class="field"><label>初始密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" required /></div>
           <div class="field"><label>初始积分</label><input class="input" name="credits" type="number" min="0" step="10" value="${state.config.monthlyCredits}" /></div>
@@ -142,7 +140,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     const m = state.config.model || {};
     return `
       <div class="section">
-        <div class="alert info">${icon('alert')}<div>此配置对所有用户生效，保存后新对话立即使用新的模型。</div></div>
+        <div class="alert info">${icon('alert')}<div>此模型配置对<strong>所有邮箱账号</strong>生效。只需填写接口地址、API Key 与模型名，保存后立即可用。</div></div>
         <div class="alert warn">${icon('alert')}<div>API Key 会写入应用数据。如果 GitHub 数据仓库是公开仓库，密钥可能被他人读取；建议使用独立的私有数据仓库，或仅在本地模式下保存。</div></div>
         <div class="field">
           <label>服务预设</label>
@@ -362,9 +360,8 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         const fd = new FormData(e.target);
         try {
           await createUserByAdmin({
-            username: fd.get('username'),
+            email: fd.get('email'),
             password: fd.get('password'),
-            displayName: fd.get('displayName'),
             credits: fd.get('credits'),
           });
           toast('用户已创建', 'success');

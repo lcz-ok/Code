@@ -1,8 +1,9 @@
 import {
-  state, currentUser, isAdmin, isUnlimited, saveUsers, saveConfig,
-  changePassword, syncInfo, APP_VERSION, REPO_OWNER, REPO_NAME,
+  state, currentUser, isAdmin, isUnlimited,
+  changePassword, syncInfo, APP_VERSION, REPO_OWNER, REPO_NAME, setUserAvatar,
 } from '../db.js';
 import { icon } from '../icons.js';
+import { AVATARS, avatarSvg } from '../avatars.js';
 import { applyTheme, currentTheme } from '../theme.js';
 import { escapeHtml, fmtNum, toast, nextMonthFirst } from '../util.js';
 import { openAdmin } from './admin.js';
@@ -44,18 +45,19 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
 
         <div class="section">
           <h3 class="section-title">账户</h3>
-          <div class="form-row">
-            <div class="field">
-              <label>显示昵称</label>
-              <input class="input" id="set-nick" maxlength="20" value="${escapeHtml(user.displayName || user.username)}" />
-            </div>
-            <div class="field">
-              <label>账号</label>
-              <input class="input" value="${escapeHtml(user.username)}" disabled />
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
+            <div class="avatar avatar-lg">${avatarSvg(user.avatar)}</div>
+            <div style="min-width:0">
+              <div style="font-weight:600;font-size:14px;word-break:break-all">${escapeHtml(user.username)}</div>
+              <div class="tiny muted" style="margin-top:2px">邮箱账号不可修改</div>
             </div>
           </div>
-          <div class="form-actions">
-            <button class="btn sm" id="save-nick" type="button">保存昵称</button>
+          <p class="section-desc">选择头像（只能从预设人机头像中选择，不能上传自定义图片）</p>
+          <div class="avatar-grid" id="set-avatars">
+            ${AVATARS.map(a => `
+              <button type="button" class="avatar-opt ${a.id === user.avatar ? 'active' : ''}" data-avatar="${a.id}" title="${a.name}">
+                ${avatarSvg(a.id)}
+              </button>`).join('')}
           </div>
           <div class="divider"></div>
           <p class="section-desc">修改密码（建议首次登录后立即修改默认密码）</p>
@@ -124,13 +126,18 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
       return;
     }
 
-    if (e.target.closest('#save-nick')) {
-      const val = (wrap.querySelector('#set-nick').value || '').trim();
-      if (!val) { toast('昵称不能为空', 'error'); return; }
-      user.displayName = val.slice(0, 20);
-      saveUsers();
-      toast('昵称已更新', 'success');
-      onChanged?.();
+    const avatarBtn = e.target.closest('#set-avatars [data-avatar]');
+    if (avatarBtn) {
+      try {
+        setUserAvatar(user.id, avatarBtn.dataset.avatar);
+        wrap.querySelectorAll('#set-avatars .avatar-opt').forEach(b => b.classList.toggle('active', b === avatarBtn));
+        const big = wrap.querySelector('.avatar-lg');
+        if (big) big.innerHTML = avatarSvg(user.avatar);
+        toast('头像已更新', 'success');
+        onChanged?.();
+      } catch (err) {
+        toast(err.message || '头像更新失败', 'error');
+      }
       return;
     }
 
