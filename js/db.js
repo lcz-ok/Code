@@ -6,8 +6,21 @@ export const APP_VERSION = '1.0.0';
 export const APP_NAME = 'Code';
 export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026';
 export const DEFAULT_ADMIN_PASSWORD = '20141230';
-export const REPO_OWNER = 'lcz-ok';
-export const REPO_NAME = 'Code';
+
+function detectDeployTarget() {
+  try {
+    if (typeof location !== 'undefined' && /\.github\.io$/i.test(location.hostname)) {
+      const owner = location.hostname.split('.')[0];
+      const repo = location.pathname.split('/').filter(Boolean)[0];
+      if (owner && repo) return { owner, repo };
+    }
+  } catch { /* ignore */ }
+  return { owner: 'lcz-ok', repo: 'Code' };
+}
+
+const DEPLOY = detectDeployTarget();
+export const REPO_OWNER = DEPLOY.owner;
+export const REPO_NAME = DEPLOY.repo;
 export const DATA_BRANCH = 'data';
 
 const KEYS = {
