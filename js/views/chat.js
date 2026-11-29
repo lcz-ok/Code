@@ -1,0 +1,543 @@
+import {
+  state, currentUser, isAdmin, isUnlimited, remainingCredits,
+  getChat, createChat, touchChat, deleteChat, logout, saveChats, chargeTokens,
+} from '../db.js';
+import { chatStream, buildMessages } from '../ai.js';
+import { renderMarkdown } from '../markdown.js';
+import { openSettings } from './settings.js';
+import { openAdmin } from './admin.js';
+import { applyTheme, currentTheme, normalizeTheme } from '../theme.js';
+import { icon, LOGO_SVG } from '../icons.js';
+import { $, escapeHtml, uid, fmtTime, fmtNum, toast, confirmDialog } from '../util.js';
+
+let abortCtrl = null;
+let streaming = false;
+
+function initialOf(user) {
+  return escapeHtml((user?.displayName || user?.username || 'U').trim().charAt(0).toUpperCase());
+}
+
+function shellHtml(user, admin) {
+  const theme = currentTheme();
+  return `
+  <div class="shell" id="shell">
+    <div class="nav-backdrop" id="nav-backdrop"></div>
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="logo-mark">${LOGO_SVG}</div>
+        <div>
+          <div class="brand-name">Code</div>
+          <div class="brand-sub">AI 编程助手</div>
+        </div>
+      </div>
+      <div class="sidebar-actions">
+        <button class="btn new-chat-btn" id="new-chat" type="button">${icon('plus')} 新建对话</button>
+      </div>
+      <div class="chat-list" id="chat-list"></div>
+      <div class="sidebar-foot">
+        <div class="credit-mini"><span>本月已用 <b id="mini-tokens">0</b> 令牌</span><span>1 积分 = 10 令牌</span></div>
+        <div class="user-card" style="margin-top:8px">
+          <div class="avatar" id="user-avatar">?</div>
+          <div class="user-meta">
+            <div class="uname" id="user-name"></div>
+            <div class="urole" id="user-role"></div>
+          </div>
+          <div class="user-tools">
+            ${admin ? `<button class="icon-btn" id="admin-btn" type="button" title="管理后台">${icon('shield')}</button>` : ''}
+            <button class="icon-btn" id="settings-btn" type="button" title="设置">${icon('settings')}</button>
+            <button class="icon-btn" id="logout-btn" type="button" title="退出登录">${icon('logout')}</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn" id="menu-btn" type="button" title="菜单">${icon('menu')}</button>
+        <div class="chat-title" id="chat-title">新对话</div>
+        <span class="badge neutral model-badge" id="model-badge"></span>
+        <button class="icon-btn" id="quick-theme" type="button" title="切换主题">${theme === 'cool' ? icon('sun') : icon('moon')}</button>
+        <div class="credits-pill" id="credits-pill"><span class="dot"></span><b>—</b><span>积分</span></div>
+      </header>
+
+      <div class="messages" id="messages">
+        <div class="msg-wrap" id="msg-wrap"></div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="composer-input" rows="1" placeholder="询问编程问题，或粘贴代码让我分析…"></textarea>
+          <button class="send-btn" id="send-btn" type="button" title="发送" disabled>${icon('send')}</button>
+        </div>
+        <div class="composer-foot">
+          <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
+          <span id="composer-hint"></span>
+        </div>
+      </div>
+    </main>
+  </div>`;
+}
+
+export function renderChatApp(root, { onLoggedOut } = {}) {
+  if (abortCtrl) { try { abortCtrl.abort(); } catch { /* ignore */ } abortCtrl = null; }
+  streaming = false;
+
+  const user = currentUser();
+  if (!user) { onLoggedOut?.(); return; }
+  const admin = isAdmin(user);
+
+  root.innerHTML = shellHtml(user, admin);
+
+  const messagesEl = $('#messages');
+  const listEl = $('#chat-list');
+  const input = $('#composer-input');
+  const sendBtn = $('#send-btn');
+  const shell = $('#shell');
+
+  const wrapEl = () => $('#msg-wrap');
+
+  const scrollToBottom = (force = false) => {
+    if (!messagesEl) return;
+    if (force) messagesEl.scrollTop = messagesEl.scrollHeight;
+    else {
+      const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 220;
+      if (nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+  };
+
+  const autoResize = () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight || 24, 190) + 'px';
+  };
+
+  const updateSendState = () => {
+    if (!sendBtn) return;
+    if (streaming) {
+      sendBtn.classList.add('stop');
+      sendBtn.innerHTML = icon('stop');
+      sendBtn.disabled = false;
+      sendBtn.title = '停止生成';
+    } else {
+      sendBtn.classList.remove('stop');
+      sendBtn.innerHTML = icon('send');
+      sendBtn.disabled = !input.value.trim();
+      sendBtn.title = '发送';
+    }
+  };
+
+  const updateThemeIcon = () => {
+    const btn = $('#quick-theme');
+    if (btn) btn.innerHTML = normalizeTheme(currentTheme()) === 'cool' ? icon('sun') : icon('moon');
+  };
+
+  const refreshCredits = () => {
+    const u = currentUser();
+    if (!u) return;
+    const un = isUnlimited(u);
+    const left = un ? Infinity : remainingCredits(u);
+    const pill = $('#credits-pill');
+    if (pill) {
+      pill.className = 'credits-pill' + (un ? '' : left <= 0 ? ' empty' : left <= 50 ? ' low' : '');
+      const b = pill.querySelector('b');
+      if (b) b.textContent = un ? '∞' : fmtNum(left);
+    }
+    const hint = $('#composer-hint');
+    if (hint) hint.textContent = un ? '管理员 · 积分无上限' : `剩余 ${fmtNum(left)} 积分`;
+    const mini = $('#mini-tokens');
+    if (mini) mini.textContent = fmtNum(u.monthTokens || 0);
+  };
+
+  const refreshUserUi = () => {
+    const u = currentUser();
+    if (!u) return;
+    const av = $('#user-avatar');
+    if (av) av.textContent = initialOf(u);
+    const name = $('#user-name');
+    if (name) name.textContent = u.displayName || u.username;
+    const role = $('#user-role');
+    if (role) {
+      const badge = u.role === 'admin'
+        ? '<span class="badge admin">管理员</span>'
+        : '<span class="badge neutral">用户</span>';
+      role.innerHTML = badge;
+    }
+    const badge = $('#model-badge');
+    if (badge) badge.textContent = state.config.model?.model || '未配置模型';
+    refreshCredits();
+  };
+
+  const updateHeader = () => {
+    const chat = getChat();
+    const title = $('#chat-title');
+    if (title) title.textContent = chat ? (chat.title || '新对话') : '新对话';
+    const badge = $('#model-badge');
+    if (badge) badge.textContent = state.config.model?.model || '未配置模型';
+  };
+
+  const renderChatList = () => {
+    if (!listEl) return;
+    if (!state.chats.length) {
+      listEl.innerHTML = '<div class="chat-list-label">暂无对话</div>';
+      return;
+    }
+    listEl.innerHTML = '<div class="chat-list-label">对话</div>' + state.chats.map(chat => `
+      <div class="chat-item ${chat.id === state.currentChatId ? 'active' : ''}" data-chat="${chat.id}">
+        <span class="ci-icon">${icon('chat')}</span>
+        <span class="ci-title">${escapeHtml(chat.title || '新对话')}</span>
+        <button class="ci-del" data-del="${chat.id}" type="button" title="删除对话">${icon('trash')}</button>
+      </div>`).join('');
+  };
+
+  const welcomeHtml = () => {
+    const u = currentUser();
+    const name = escapeHtml(u?.displayName || u?.username || '');
+    return `
+      <div class="welcome">
+        <div class="w-logo">${LOGO_SVG}</div>
+        <h2>今天想写点什么？</h2>
+        <p>${name}，我是 Code，可以帮你写代码、读代码、排查 Bug、设计架构。</p>
+        <div class="suggestions">
+          <button class="sugg" data-sugg="用 Python 写一个爬虫，抓取指定网页的标题和正文，并保存为 Markdown 文件" type="button">
+            <div class="s-title">写一个爬虫</div>
+            <div class="s-sub">Python + requests + BeautifulSoup</div>
+          </button>
+          <button class="sugg" data-sugg="解释下面这段代码的执行流程、时间复杂度和潜在问题：\n\n" type="button">
+            <div class="s-title">解释一段代码</div>
+            <div class="s-sub">逐行分析逻辑与复杂度</div>
+          </button>
+          <button class="sugg" data-sugg="帮我把下面这段回调嵌套的 JavaScript 代码重构成 async/await，并补充错误处理：\n\n" type="button">
+            <div class="s-title">重构代码</div>
+            <div class="s-sub">回调地狱 → async/await</div>
+          </button>
+          <button class="sugg" data-sugg="为一个博客系统设计 MySQL 表结构，包含用户、文章、标签、评论，给出建表 SQL 和索引建议" type="button">
+            <div class="s-title">设计数据库</div>
+            <div class="s-sub">表结构、SQL 与索引建议</div>
+          </button>
+        </div>
+      </div>`;
+  };
+
+  const renderMessageHtml = (m) => {
+    const isUser = m.role === 'user';
+    let body;
+    if (isUser) {
+      body = `<div class="bubble">${escapeHtml(m.content).replace(/\n/g, '<br>')}</div>`;
+    } else {
+      const hasText = !!m.content;
+      const typing = m.streaming && !hasText;
+      body = `<div class="md">${typing
+        ? '<span class="typing"><i></i><i></i><i></i></span>'
+        : renderMarkdown(m.content || '')}</div>`;
+    }
+
+    const meta = [];
+    if (!isUser) {
+      if (m.error) meta.push('<span style="color:var(--danger)">生成失败</span>');
+      else {
+        if (m.tokens) meta.push(`<span>${fmtNum(m.tokens)} 令牌</span>`);
+        if (m.cost) meta.push(`<span>≈ ${fmtNum(m.cost)} 积分</span>`);
+        if (m.stopped) meta.push('<span>已停止</span>');
+        if (m.streaming) meta.push('<span>生成中…</span>');
+      }
+      if (m.model) meta.push(`<span class="mono">${escapeHtml(m.model)}</span>`);
+    }
+    meta.push(`<span>${fmtTime(m.ts)}</span>`);
+
+    return `<div class="msg ${isUser ? 'user' : 'ai'}" id="msg-${m.id}">
+      <div class="msg-avatar">${isUser ? initialOf(currentUser()) : 'AI'}</div>
+      <div class="msg-body">${body}<div class="msg-meta">${meta.join('')}</div></div>
+    </div>`;
+  };
+
+  const updateMessageNode = (m) => {
+    const old = document.getElementById('msg-' + m.id);
+    if (!old) { renderMessages(); return; }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderMessageHtml(m);
+    const node = tmp.firstElementChild;
+    if (node) old.replaceWith(node);
+  };
+
+  const renderMessages = () => {
+    const chat = getChat();
+    const wrap = wrapEl();
+    if (!wrap) return;
+    if (!chat || !chat.messages.length) {
+      wrap.innerHTML = welcomeHtml();
+      return;
+    }
+    wrap.innerHTML = chat.messages.map(renderMessageHtml).join('');
+    scrollToBottom(true);
+  };
+
+  const selectChat = (id) => {
+    state.currentChatId = id;
+    renderChatList();
+    updateHeader();
+    renderMessages();
+    closeNav();
+  };
+
+  const openNav = () => shell.classList.add('nav-open');
+  const closeNav = () => shell.classList.remove('nav-open');
+
+  const focusComposer = () => { input.focus(); };
+
+  const newChatAction = () => {
+    const current = getChat();
+    if (current && current.messages.length === 0) {
+      focusComposer();
+      closeNav();
+      return;
+    }
+    const chat = createChat();
+    state.currentChatId = chat.id;
+    renderChatList();
+    updateHeader();
+    renderMessages();
+    closeNav();
+    focusComposer();
+  };
+
+  let rafPending = 0;
+  let activeChat = null;
+  let activeMsg = null;
+
+  const scheduleStreamUpdate = () => {
+    if (rafPending) return;
+    rafPending = requestAnimationFrame(() => {
+      rafPending = 0;
+      if (activeMsg) updateMessageNode(activeMsg);
+      scrollToBottom();
+    });
+  };
+
+  const stopStreaming = () => {
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch { /* ignore */ }
+    }
+  };
+
+  const handleSend = async () => {
+    if (streaming) return;
+    const text = input.value.trim();
+    if (!text) return;
+
+    const user = currentUser();
+    if (!user) { onLoggedOut?.(); return; }
+
+    const model = state.config.model || {};
+    if (!model.baseUrl || !model.apiKey) {
+      toast('管理员尚未配置模型 API，请联系管理员', 'error');
+      return;
+    }
+    if (!isUnlimited(user) && remainingCredits(user) <= 0) {
+      toast('积分已用完，请联系管理员增加积分，或等待下月 1 号刷新', 'error', 4200);
+      return;
+    }
+
+    let chat = getChat();
+    if (!chat) {
+      chat = createChat();
+      state.currentChatId = chat.id;
+    }
+
+    input.value = '';
+    autoResize();
+    updateSendState();
+
+    const userMsg = { id: uid('m'), role: 'user', content: text, ts: Date.now() };
+    chat.messages.push(userMsg);
+    if (chat.messages.filter(m => m.role === 'user').length === 1) {
+      chat.title = text.replace(/\s+/g, ' ').slice(0, 26) || '新对话';
+    }
+    const aiMsg = {
+      id: uid('m'), role: 'assistant', content: '', ts: Date.now(),
+      model: model.model || '', streaming: true,
+    };
+    chat.messages.push(aiMsg);
+    touchChat(chat);
+    saveChats();
+    renderChatList();
+    updateHeader();
+    renderMessages();
+    scrollToBottom(true);
+
+    activeChat = chat;
+    activeMsg = aiMsg;
+    streaming = true;
+    updateSendState();
+
+    abortCtrl = new AbortController();
+    const history = chat.messages
+      .filter(m => m.id !== aiMsg.id && (m.role === 'user' || (m.role === 'assistant' && m.content && !m.error)))
+      .map(m => ({ role: m.role, content: m.content }));
+    const apiMessages = buildMessages(history, model.systemPrompt);
+
+    let usageInfo = null;
+    try {
+      const res = await chatStream({
+        config: model,
+        messages: apiMessages,
+        signal: abortCtrl.signal,
+        onDelta: (_delta, full) => {
+          aiMsg.content = full;
+          scheduleStreamUpdate();
+        },
+      });
+      usageInfo = res.usage;
+      aiMsg.streaming = false;
+      aiMsg.tokens = usageInfo.total_tokens;
+      if (!aiMsg.content) aiMsg.content = '（模型没有返回内容）';
+      const cost = await chargeTokens(usageInfo.total_tokens);
+      aiMsg.cost = cost;
+      if (cost > 0) {
+        toast(`本次 ${fmtNum(usageInfo.total_tokens)} 令牌 ≈ ${fmtNum(cost)} 积分`, 'info', 2600);
+      } else {
+        toast(`本次 ${fmtNum(usageInfo.total_tokens)} 令牌（管理员不计积分）`, 'info', 2600);
+      }
+    } catch (err) {
+      aiMsg.streaming = false;
+      if (err.name === 'AbortError') {
+        aiMsg.stopped = true;
+        if (!aiMsg.content) aiMsg.content = '（已停止生成）';
+      } else {
+        aiMsg.error = true;
+        aiMsg.content = `⚠️ ${err.message || '生成失败，请稍后重试'}`;
+        toast(err.message || '生成失败', 'error', 4200);
+      }
+    } finally {
+      if (rafPending) { cancelAnimationFrame(rafPending); rafPending = 0; }
+      streaming = false;
+      abortCtrl = null;
+      if (activeChat) { touchChat(activeChat); saveChats(); }
+      updateMessageNode(aiMsg);
+      renderChatList();
+      updateHeader();
+      refreshUserUi();
+      updateSendState();
+      scrollToBottom();
+      activeChat = null;
+      activeMsg = null;
+      input.focus();
+    }
+  };
+
+  /* ---------- 事件绑定 ---------- */
+
+  sendBtn.addEventListener('click', () => {
+    if (streaming) stopStreaming();
+    else handleSend();
+  });
+
+  input.addEventListener('input', () => { autoResize(); updateSendState(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (!streaming) handleSend();
+    }
+  });
+  autoResize();
+
+  $('#new-chat').addEventListener('click', newChatAction);
+  $('#menu-btn').addEventListener('click', () => { shell.classList.toggle('nav-open'); });
+  $('#nav-backdrop').addEventListener('click', closeNav);
+
+  listEl.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      const chat = state.chats.find(c => c.id === del.dataset.del);
+      const ok = await confirmDialog({
+        title: '删除对话',
+        message: `确定删除「${chat?.title || '该对话'}」吗？删除后不可恢复。`,
+        danger: true,
+        okText: '删除',
+      });
+      if (!ok) return;
+      deleteChat(del.dataset.del);
+      renderChatList();
+      updateHeader();
+      renderMessages();
+      return;
+    }
+    const item = e.target.closest('[data-chat]');
+    if (item) selectChat(item.dataset.chat);
+  });
+
+  messagesEl.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-sugg]');
+    if (s) {
+      input.value = s.dataset.sugg;
+      autoResize();
+      updateSendState();
+      input.focus();
+    }
+  });
+
+  $('#settings-btn').addEventListener('click', () => {
+    openSettings(document.getElementById('overlay-root'), {
+      onChanged: (info) => {
+        refreshUserUi();
+        renderChatList();
+        updateHeader();
+        if (info?.theme) updateThemeIcon();
+      },
+      onLogout: () => {
+        logout();
+        onLoggedOut?.();
+      },
+    });
+  });
+
+  const adminBtn = $('#admin-btn');
+  if (adminBtn) {
+    adminBtn.addEventListener('click', () => {
+      openAdmin(document.getElementById('overlay-root'), {
+        onChanged: () => {
+          refreshUserUi();
+          renderChatList();
+          updateHeader();
+          renderMessages();
+        },
+      });
+    });
+  }
+
+  $('#logout-btn').addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: '退出登录',
+      message: '确定要退出当前账号吗？',
+      okText: '退出',
+    });
+    if (!ok) return;
+    stopStreaming();
+    logout();
+    onLoggedOut?.();
+  });
+
+  $('#quick-theme').addEventListener('click', () => {
+    const next = normalizeTheme(currentTheme()) === 'cool' ? 'plain' : 'cool';
+    applyTheme(next);
+    updateThemeIcon();
+    toast(next === 'cool' ? '已切换为炫酷主题' : '已切换为简朴主题', 'success', 1600);
+  });
+
+  /* ---------- 初始化 ---------- */
+
+  refreshUserUi();
+  renderChatList();
+
+  if (!state.currentChatId && state.chats.length) {
+    state.currentChatId = state.chats[0].id;
+  }
+  if (state.chats.length) {
+    updateHeader();
+    renderMessages();
+  } else {
+    updateHeader();
+    renderMessages();
+  }
+  updateSendState();
+  setTimeout(() => input.focus(), 100);
+}

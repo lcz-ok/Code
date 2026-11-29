@@ -1,0 +1,11 @@
+{
+  "appId": "com.lczok.code",
+  "appName": "Code",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

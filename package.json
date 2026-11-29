@@ -1,0 +1,26 @@
+{
+  "name": "code-ai-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Code — AI 编程助手（Web / 桌面 / 安卓），数据可托管在 GitHub。",
+  "keywords": ["ai", "coding", "chat", "github-pages", "capacitor", "electron"],
+  "license": "MIT",
+  "scripts": {
+    "serve": "node scripts/serve.mjs",
+    "build:www": "node scripts/build-www.mjs",
+    "cap:sync": "npm run build:www && npx cap sync android",
+    "cap:open": "npm run build:www && npx cap open android",
+    "android:add": "npm run build:www && npx cap add android",
+    "android:build": "npm run cap:sync && cd android && ./gradlew assembleDebug",
+    "desktop": "cd desktop && npm install && npm start",
+    "desktop:dist": "cd desktop && npm install && npm run dist"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

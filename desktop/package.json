@@ -1,0 +1,41 @@
+{
+  "name": "code-desktop",
+  "version": "1.0.0",
+  "description": "Code — AI 编程助手桌面端（Electron）",
+  "main": "main.js",
+  "author": "lcz-ok",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "www": "node ../scripts/build-www.mjs ./www",
+    "start": "npm run www && electron .",
+    "dist": "npm run www && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.lczok.code",
+    "productName": "Code",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": ["main.js", "package.json"],
+    "extraResources": [
+      { "from": "www", "to": "www" }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": ["dmg"]
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Development"
+    }
+  }
+}

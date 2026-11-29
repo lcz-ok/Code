@@ -1,0 +1,9 @@
+node_modules/
+www/
+desktop/www/
+desktop/node_modules/
+desktop/release/
+android/
+.DS_Store
+*.log
+.env

@@ -1,0 +1,164 @@
+import {
+  state, currentUser, isAdmin, isUnlimited, saveUsers, saveConfig,
+  changePassword, syncInfo, APP_VERSION, REPO_OWNER, REPO_NAME,
+} from '../db.js';
+import { icon } from '../icons.js';
+import { applyTheme, currentTheme } from '../theme.js';
+import { escapeHtml, fmtNum, toast, nextMonthFirst } from '../util.js';
+import { openAdmin } from './admin.js';
+
+export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
+  const user = currentUser();
+  if (!user) return;
+  const theme = currentTheme();
+  const unlimited = isUnlimited(user);
+  const credits = unlimited ? Infinity : Math.max(0, Number(user.credits) || 0);
+  const monthly = Number(state.config.monthlyCredits) || 500;
+  const pct = unlimited ? 100 : Math.max(0, Math.min(100, (credits / monthly) * 100));
+  const sync = syncInfo();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `
+    <div class="modal" style="width:min(700px,100%)">
+      <div class="modal-head">
+        <h2>设置</h2>
+        <button class="icon-btn" data-close title="关闭">${icon('close')}</button>
+      </div>
+      <div class="modal-body">
+        <div class="section">
+          <h3 class="section-title">外观</h3>
+          <div class="theme-grid">
+            <button class="theme-card ${theme === 'cool' ? 'active' : ''}" data-theme-choice="cool" type="button">
+              <div class="theme-preview cool"></div>
+              <div class="t-name">炫酷 <span class="check">✓</span></div>
+              <div class="t-desc">动态极光、网格与玻璃拟态（默认）</div>
+            </button>
+            <button class="theme-card ${theme === 'plain' ? 'active' : ''}" data-theme-choice="plain" type="button">
+              <div class="theme-preview plain"></div>
+              <div class="t-name">简朴 <span class="check">✓</span></div>
+              <div class="t-desc">浅色、克制、无动画，专注阅读</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="section">
+          <h3 class="section-title">账户</h3>
+          <div class="form-row">
+            <div class="field">
+              <label>显示昵称</label>
+              <input class="input" id="set-nick" maxlength="20" value="${escapeHtml(user.displayName || user.username)}" />
+            </div>
+            <div class="field">
+              <label>账号</label>
+              <input class="input" value="${escapeHtml(user.username)}" disabled />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="btn sm" id="save-nick" type="button">保存昵称</button>
+          </div>
+          <div class="divider"></div>
+          <p class="section-desc">修改密码（建议首次登录后立即修改默认密码）</p>
+          <form id="pw-form">
+            <div class="field"><label>当前密码</label><input class="input" id="pw-old" type="password" autocomplete="current-password" /></div>
+            <div class="form-row">
+              <div class="field"><label>新密码</label><input class="input" id="pw-new" type="password" autocomplete="new-password" /></div>
+              <div class="field"><label>确认新密码</label><input class="input" id="pw-confirm" type="password" autocomplete="new-password" /></div>
+            </div>
+            <div class="form-actions"><button class="btn sm primary" type="submit">更新密码</button></div>
+          </form>
+        </div>
+
+        <div class="section">
+          <h3 class="section-title">用量</h3>
+          <div class="kv-grid">
+            <div class="kv"><div class="k">剩余积分</div><div class="v">${unlimited ? '∞' : fmtNum(credits)}<small>${unlimited ? '无限' : '积分'}</small></div></div>
+            <div class="kv"><div class="k">本月消耗</div><div class="v">${fmtNum(user.monthTokens || 0)}<small>令牌</small></div></div>
+            <div class="kv"><div class="k">累计消耗</div><div class="v">${fmtNum(user.totalTokens || 0)}<small>令牌</small></div></div>
+          </div>
+          <div class="progress"><i style="width:${pct}%"></i></div>
+          <p class="tiny muted" style="margin:10px 0 0">
+            每月额度 ${monthly} 积分，1 积分 = 10 令牌。
+            ${unlimited ? '管理员积分无上限。' : `下次刷新：${nextMonthFirst().toLocaleDateString('zh-CN')}。`}
+          </p>
+        </div>
+
+        <div class="section">
+          <h3 class="section-title">关于</h3>
+          <div class="switch-row">
+            <div class="sr-text"><div class="sr-title">Code · AI 编程助手</div><div class="sr-desc">版本 ${APP_VERSION}</div></div>
+            <a class="btn sm" href="https://github.com/${REPO_OWNER}/${REPO_NAME}" target="_blank" rel="noopener noreferrer">GitHub ${icon('external')}</a>
+          </div>
+          <div class="switch-row">
+            <div class="sr-text"><div class="sr-title">数据存储</div><div class="sr-desc">${sync.mode === 'github' ? `已连接 GitHub：${escapeHtml(sync.owner)}/${escapeHtml(sync.repo)} · ${escapeHtml(sync.branch)}` : '本地浏览器存储（可在管理后台连接 GitHub 云端）'}</div></div>
+            <span class="badge ${sync.mode === 'github' ? 'ok' : 'neutral'}">${sync.mode === 'github' ? '云端' : '本地'}</span>
+          </div>
+          <div class="switch-row">
+            <div class="sr-text"><div class="sr-title">当前模型</div><div class="sr-desc mono">${escapeHtml(state.config.model?.model || '未配置')}</div></div>
+            <span class="badge neutral">${escapeHtml(state.config.model?.preset || 'custom')}</span>
+          </div>
+        </div>
+
+        <div class="form-actions" style="justify-content:space-between">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${isAdmin(user) ? `<button class="btn" id="open-admin" type="button">${icon('shield')} 管理后台</button>` : ''}
+            <button class="btn danger" id="do-logout" type="button">${icon('logout')} 退出登录</button>
+          </div>
+          <button class="btn primary" data-close type="button">完成</button>
+        </div>
+      </div>
+    </div>`;
+
+  root.appendChild(wrap);
+
+  const close = () => { wrap.remove(); onClose?.(); };
+
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap || e.target.closest('[data-close]')) { close(); return; }
+
+    const themeBtn = e.target.closest('[data-theme-choice]');
+    if (themeBtn) {
+      const t = applyTheme(themeBtn.dataset.themeChoice);
+      wrap.querySelectorAll('[data-theme-choice]').forEach(b => b.classList.toggle('active', b.dataset.themeChoice === t));
+      onChanged?.({ theme: t });
+      return;
+    }
+
+    if (e.target.closest('#save-nick')) {
+      const val = (wrap.querySelector('#set-nick').value || '').trim();
+      if (!val) { toast('昵称不能为空', 'error'); return; }
+      user.displayName = val.slice(0, 20);
+      saveUsers();
+      toast('昵称已更新', 'success');
+      onChanged?.();
+      return;
+    }
+
+    if (e.target.closest('#open-admin')) {
+      close();
+      openAdmin(document.getElementById('overlay-root'), { onClose: () => {}, onChanged });
+      return;
+    }
+
+    if (e.target.closest('#do-logout')) {
+      close();
+      onLogout?.();
+    }
+  });
+
+  wrap.querySelector('#pw-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const oldPw = wrap.querySelector('#pw-old').value;
+    const newPw = wrap.querySelector('#pw-new').value;
+    const confirm = wrap.querySelector('#pw-confirm').value;
+    if (!oldPw || !newPw) { toast('请填写当前密码与新密码', 'error'); return; }
+    if (newPw !== confirm) { toast('两次输入的新密码不一致', 'error'); return; }
+    try {
+      await changePassword(user.id, oldPw, newPw);
+      toast('密码已更新', 'success');
+      wrap.querySelector('#pw-form').reset();
+    } catch (err) {
+      toast(err.message || '修改失败', 'error');
+    }
+  });
+}
