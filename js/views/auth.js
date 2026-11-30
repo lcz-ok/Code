@@ -1,4 +1,4 @@
-import { login, register, state, DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from '../db.js';
+import { login, register, state } from '../db.js';
 import { LOGO_SVG } from '../icons.js';
 import { AVATARS, avatarSvg, randomAvatarId } from '../avatars.js';
 import { escapeHtml, isValidEmail } from '../util.js';
@@ -47,8 +47,7 @@ export function renderAuth(root, { onSuccess }) {
         ${open ? '' : '<p class="tiny muted" style="margin:14px 0 0">当前未开放注册，请联系管理员。</p>'}
 
         <div class="auth-hint">
-          默认管理员：<code>${escapeHtml(DEFAULT_ADMIN_USERNAME)}</code> / <code>${escapeHtml(DEFAULT_ADMIN_PASSWORD)}</code>
-          · 首次登录后请及时修改密码。
+          账号为邮箱格式，注册后不可修改；忘记密码请联系管理员。
           ${state.mode === 'github' ? '<br/>已连接 GitHub 云端数据。' : ''}
         </div>
       </div>

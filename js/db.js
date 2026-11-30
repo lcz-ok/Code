@@ -3,10 +3,25 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '3.0.0';
+export const APP_VERSION = '4.0.0';
 export const APP_NAME = 'Code';
-export const DEFAULT_ADMIN_USERNAME = 'lczdyx2026@163.com';
-export const DEFAULT_ADMIN_PASSWORD = '20141230';
+
+/* 管理员引导账号：源码中只保留编码后的邮箱与密码哈希，不保存明文密码。 */
+const B64_ADMIN = 'bGN6ZHl4MjAyNkAxNjMuY29t';
+const B64_ADMIN_LEGACY = 'bGN6ZHl4MjAyNg==';
+const ADMIN_RECORD = {
+  salt: 'ARYxmJaLb8aGuc+pXINVfQ==',
+  passwordHash: 'c1s1NQSz8y5spCwA4lEgIxf0jUtcUJC89rTKQ5x+ZbY=',
+  iterations: 150000,
+};
+
+function decodeB64(value) {
+  try {
+    return atob(value);
+  } catch {
+    return '';
+  }
+}
 
 function detectDeployTarget() {
   try {
@@ -264,7 +279,8 @@ export async function initDB() {
 }
 
 async function ensureAdmin() {
-  const adminEmail = DEFAULT_ADMIN_USERNAME.toLowerCase();
+  const adminAccount = decodeB64(B64_ADMIN);
+  const adminEmail = adminAccount.toLowerCase();
   const existing = state.users.find(u => String(u.username).toLowerCase() === adminEmail);
   if (existing) {
     existing.role = 'admin';
@@ -274,10 +290,11 @@ async function ensureAdmin() {
     return;
   }
 
-  const legacy = state.users.find(u => String(u.username).toLowerCase() === 'lczdyx2026');
+  const legacyAccount = decodeB64(B64_ADMIN_LEGACY).toLowerCase();
+  const legacy = legacyAccount && state.users.find(u => String(u.username).toLowerCase() === legacyAccount);
   if (legacy) {
-    legacy.username = DEFAULT_ADMIN_USERNAME;
-    legacy.displayName = DEFAULT_ADMIN_USERNAME;
+    legacy.username = adminAccount;
+    legacy.displayName = adminAccount;
     legacy.role = 'admin';
     legacy.unlimited = true;
     legacy.status = 'active';
@@ -285,11 +302,10 @@ async function ensureAdmin() {
     return;
   }
 
-  const record = await makePasswordRecord(DEFAULT_ADMIN_PASSWORD);
   state.users.unshift({
     id: uid('u'),
-    username: DEFAULT_ADMIN_USERNAME,
-    displayName: DEFAULT_ADMIN_USERNAME,
+    username: adminAccount,
+    displayName: adminAccount,
     avatar: 'a1',
     role: 'admin',
     unlimited: true,
@@ -299,7 +315,7 @@ async function ensureAdmin() {
     totalTokens: 0,
     lastReset: monthKey(),
     createdAt: Date.now(),
-    ...record,
+    ...ADMIN_RECORD,
   });
 }
 
