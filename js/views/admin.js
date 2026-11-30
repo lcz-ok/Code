@@ -149,7 +149,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     const m = state.config.model || {};
     return `
       <div class="section">
-        <div class="alert info">${icon('alert')}<div>此模型配置对<strong>所有邮箱账号</strong>生效。只需填写接口地址、API Key 与模型名，保存后立即可用。</div></div>
+        <div class="alert info">${icon('alert')}<div>此模型配置是<strong>所有账号的默认模型</strong>。只需填写接口地址、API Key 与模型名，保存后立即对所有用户生效；用户也可以在「设置 → 模型」中自定义，未自定义时始终跟随这里。</div></div>
         <div class="alert warn">${icon('alert')}<div>API Key 会写入应用数据。如果 GitHub 数据仓库是公开仓库，密钥可能被他人读取；建议使用独立的私有数据仓库，或仅在本地模式下保存。</div></div>
         <div class="field">
           <label>服务预设</label>

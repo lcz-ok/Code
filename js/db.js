@@ -3,7 +3,7 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '4.0.0';
+export const APP_VERSION = '5.0.0';
 export const APP_NAME = 'Code';
 
 /* 管理员引导账号：源码中只保留编码后的邮箱与密码哈希，不保存明文密码。 */
@@ -45,6 +45,7 @@ const KEYS = {
   session: 'code.session',
   sync: 'code.sync',
   chats: 'code.chats.',
+  model: 'code.model.',
 };
 
 const DEFAULT_SYSTEM_PROMPT = `你是 Code，一名资深、严谨的编程 AI 助手。
@@ -210,6 +211,46 @@ export function remainingCredits(user = currentUser()) {
   if (!user) return 0;
   if (isUnlimited(user)) return Infinity;
   return Math.max(0, Number(user.credits) || 0);
+}
+
+/* -------- 用户自定义模型（仅本地保存，不上传云端，避免泄露 API Key） -------- */
+
+export function getUserModelOverride(userId) {
+  const raw = readJson(KEYS.model + userId, null);
+  return raw && typeof raw === 'object' ? raw : null;
+}
+
+export function setUserModelOverride(userId, override) {
+  if (!override) {
+    localStorage.removeItem(KEYS.model + userId);
+    return;
+  }
+  writeJson(KEYS.model + userId, override);
+}
+
+/**
+ * 当前账号实际使用的模型：
+ * - 管理员：始终使用管理后台里的全局配置；
+ * - 普通用户：设置过自定义模型则用自己的，否则沿用管理员全局配置。
+ * 自定义时若未填 API 地址或 Key，则自动沿用管理员的值。
+ */
+export function effectiveModel(user = currentUser()) {
+  const base = state.config.model || DEFAULT_MODEL;
+  if (!user || user.role === 'admin') return { ...base, source: 'admin' };
+  const o = getUserModelOverride(user.id);
+  if (!o) return { ...base, source: 'admin' };
+  return {
+    preset: o.preset || base.preset || 'custom',
+    baseUrl: o.baseUrl || base.baseUrl,
+    apiKey: o.apiKey || base.apiKey,
+    model: o.model || base.model,
+    temperature: o.temperature === '' || o.temperature === undefined
+      ? base.temperature
+      : Number(o.temperature),
+    maxTokens: Number(o.maxTokens) || base.maxTokens,
+    systemPrompt: base.systemPrompt,
+    source: 'custom',
+  };
 }
 
 export async function initDB() {
@@ -563,6 +604,7 @@ export function deleteUser(userId) {
     if (admins.length <= 1) throw new Error('至少需要保留一个管理员');
   }
   state.users = state.users.filter(u => u.id !== userId);
+  localStorage.removeItem(KEYS.model + userId);
   saveUsers();
 }
 

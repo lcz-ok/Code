@@ -1,5 +1,5 @@
 import {
-  state, currentUser, isAdmin, isUnlimited, remainingCredits,
+  state, currentUser, isAdmin, isUnlimited, remainingCredits, effectiveModel,
   getChat, createChat, touchChat, deleteChat, logout, saveChats, chargeTokens,
 } from '../db.js';
 import { chatStream, buildMessages } from '../ai.js';
@@ -159,7 +159,7 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
       role.innerHTML = badge;
     }
     const badge = $('#model-badge');
-    if (badge) badge.textContent = state.config.model?.model || '未配置模型';
+    if (badge) badge.textContent = modelBadgeText();
     refreshCredits();
   };
 
@@ -168,7 +168,13 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     const title = $('#chat-title');
     if (title) title.textContent = chat ? (chat.title || '新对话') : '新对话';
     const badge = $('#model-badge');
-    if (badge) badge.textContent = state.config.model?.model || '未配置模型';
+    if (badge) badge.textContent = modelBadgeText();
+  };
+
+  const modelBadgeText = () => {
+    const m = effectiveModel();
+    if (!m?.model) return '未配置模型';
+    return m.source === 'custom' ? `${m.model} · 自定义` : m.model;
   };
 
   const renderChatList = () => {
@@ -323,9 +329,9 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     const user = currentUser();
     if (!user) { onLoggedOut?.(); return; }
 
-    const model = state.config.model || {};
+    const model = effectiveModel(user);
     if (!model.baseUrl || !model.apiKey) {
-      toast('管理员尚未配置模型 API，请联系管理员', 'error');
+      toast('尚未配置模型 API：普通用户默认使用管理员配置，也可在设置中自定义模型', 'error', 4200);
       return;
     }
     if (!isUnlimited(user) && remainingCredits(user) <= 0) {

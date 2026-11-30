@@ -1,6 +1,7 @@
 import {
   state, currentUser, isAdmin, isUnlimited,
   changePassword, syncInfo, APP_VERSION, REPO_OWNER, REPO_NAME, setUserAvatar,
+  effectiveModel, getUserModelOverride, setUserModelOverride,
 } from '../db.js';
 import { icon } from '../icons.js';
 import { AVATARS, avatarSvg } from '../avatars.js';
@@ -18,6 +19,47 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
   const monthly = Number(state.config.monthlyCredits) || 500;
   const pct = unlimited ? 100 : Math.max(0, Math.min(100, (credits / monthly) * 100));
   const sync = syncInfo();
+  const adminUser = isAdmin(user);
+  const modelOverride = getUserModelOverride(user.id);
+  const effModel = effectiveModel(user);
+
+  const modelSection = adminUser
+    ? `
+        <div class="section">
+          <h3 class="section-title">模型</h3>
+          <div class="switch-row">
+            <div class="sr-text">
+              <div class="sr-title">所有用户的默认模型</div>
+              <div class="sr-desc">${escapeHtml(effModel.model || '未配置')} · ${escapeHtml(effModel.baseUrl || '')}</div>
+            </div>
+            <span class="badge admin">管理员配置</span>
+          </div>
+          <p class="section-desc" style="margin-bottom:0">此配置对所有账号生效；用户可在自己的设置中选择自定义模型，未修改时始终跟随这里。</p>
+        </div>`
+    : `
+        <div class="section">
+          <h3 class="section-title">模型</h3>
+          <p class="section-desc">默认使用管理员配置的模型。你可以自定义，仅对当前账号生效；API Key 只保存在本设备。</p>
+          <div class="switch-row">
+            <div class="sr-text">
+              <div class="sr-title">当前生效</div>
+              <div class="sr-desc" id="um-current">${escapeHtml(effModel.model || '未配置')} · ${escapeHtml(effModel.baseUrl || '')}</div>
+            </div>
+            <span class="badge ${effModel.source === 'custom' ? 'ok' : 'neutral'}" id="um-source">${effModel.source === 'custom' ? '自定义' : '管理员默认'}</span>
+          </div>
+          <form id="model-form" style="margin-top:14px">
+            <div class="field"><label>API 地址（留空沿用管理员）</label><input class="input mono" id="um-base" value="${escapeHtml(modelOverride?.baseUrl || '')}" placeholder="${escapeHtml(effModel.baseUrl || 'https://api.deepseek.com/v1')}" /></div>
+            <div class="field"><label>API Key（留空沿用管理员）</label><input class="input mono" id="um-key" type="password" value="${escapeHtml(modelOverride?.apiKey || '')}" placeholder="sk-..." autocomplete="off" /></div>
+            <div class="form-row">
+              <div class="field"><label>模型名称（留空沿用管理员）</label><input class="input mono" id="um-model" value="${escapeHtml(modelOverride?.model || '')}" placeholder="${escapeHtml(effModel.model || 'deepseek-chat')}" /></div>
+              <div class="field"><label>Temperature</label><input class="input" id="um-temp" type="number" min="0" max="2" step="0.1" value="${modelOverride?.temperature ?? ''}" placeholder="${Number(effModel.temperature ?? 0.3)}" /></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn sm primary" type="submit">保存自定义</button>
+              <button class="btn sm" id="um-reset" type="button">恢复管理员默认</button>
+            </div>
+          </form>
+        </div>`;
 
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
@@ -85,6 +127,8 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
             ${unlimited ? '管理员积分无上限。' : `下次刷新：${nextMonthFirst().toLocaleDateString('zh-CN')}。`}
           </p>
         </div>
+
+        ${modelSection}
 
         <div class="section">
           <h3 class="section-title">关于</h3>
@@ -161,6 +205,60 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
       close();
       onLogout?.();
     }
+  });
+
+  const reflectModel = () => {
+    const eff = effectiveModel(user);
+    const src = wrap.querySelector('#um-source');
+    if (src) {
+      src.textContent = eff.source === 'custom' ? '自定义' : '管理员默认';
+      src.classList.toggle('ok', eff.source === 'custom');
+      src.classList.toggle('neutral', eff.source !== 'custom');
+    }
+    const cur = wrap.querySelector('#um-current');
+    if (cur) cur.textContent = `${eff.model || '未配置'} · ${eff.baseUrl || ''}`;
+    onChanged?.({ model: eff });
+  };
+
+  wrap.querySelector('#model-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const base = wrap.querySelector('#um-base').value.trim();
+    const key = wrap.querySelector('#um-key').value.trim();
+    const modelName = wrap.querySelector('#um-model').value.trim();
+    const tempRaw = wrap.querySelector('#um-temp').value.trim();
+    if (base && !/^https?:\/\//i.test(base)) {
+      toast('API 地址需以 http:// 或 https:// 开头', 'error');
+      return;
+    }
+    if (!base && !key && !modelName && !tempRaw) {
+      setUserModelOverride(user.id, null);
+      reflectModel();
+      toast('已恢复为管理员默认模型', 'success');
+      return;
+    }
+    if (!modelName) {
+      toast('请填写模型名称，或留空全部字段以恢复默认', 'error');
+      return;
+    }
+    setUserModelOverride(user.id, {
+      preset: 'custom',
+      baseUrl: base,
+      apiKey: key,
+      model: modelName,
+      temperature: tempRaw === '' ? '' : Number(tempRaw),
+    });
+    reflectModel();
+    toast('已保存自定义模型', 'success');
+  });
+
+  wrap.querySelector('#um-reset')?.addEventListener('click', () => {
+    setUserModelOverride(user.id, null);
+    wrap.querySelector('#um-base').value = '';
+    wrap.querySelector('#um-key').value = '';
+    wrap.querySelector('#um-model').value = '';
+    wrap.querySelector('#um-temp').value = '';
+    reflectModel();
+    toast('已恢复为管理员默认模型', 'success');
   });
 
   wrap.querySelector('#pw-form').addEventListener('submit', async (e) => {
