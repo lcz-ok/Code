@@ -1,4 +1,5 @@
 import { chatWithTools } from './ai.js';
+import { createTermuxApi, termuxAvailable } from './termux.js';
 import { escapeHtml } from './util.js';
 
 const MAX_STEPS = 16;
@@ -65,10 +66,14 @@ const TOOL_DEFS = [
   },
 ];
 
-function buildSystemPrompt(workspace, basePrompt) {
+function buildSystemPrompt(workspace, basePrompt, platform) {
+  const env = platform === 'android'
+    ? `你运行在 Android 手机上，命令通过 Termux 提供的 Linux 环境执行（bash 语法）。可以用 pkg install 安装软件包，工作区是 Termux 内的 ${workspace}。`
+    : '你运行在 Windows 桌面应用中，命令使用 cmd 语法执行。';
+
   return `${String(basePrompt || '').trim()}
 
-你现在运行在桌面应用里，具备「AI 编程」代理能力，可以真实读写本地文件并执行命令。
+你具备「AI 编程」代理能力，可以真实读写文件并执行命令。${env}
 当前工作区根目录：${workspace}
 
 可用工具：
@@ -80,10 +85,11 @@ function buildSystemPrompt(workspace, basePrompt) {
 工作方式：
 1. 先用 list_files 了解项目，再 read_file 读取关键文件，不要凭空猜测项目内容。
 2. 修改或新建文件时调用 write_file，必须提供完整文件内容，不要只写片段或省略号。
-3. 安装依赖、构建、测试、打包时调用 run_command。Windows 环境使用 cmd 语法；不要使用交互式命令。
+3. 安装依赖、构建、测试、打包时调用 run_command；不要使用交互式命令。
 4. 每次调用工具前，用一句简短中文说明你准备做什么。
 5. 任务完成后，用简体中文总结：改了哪些文件、如何运行、如何打包。不要编造未实际执行的结果。
-6. 你只能访问工作区目录内的文件；越界操作会被系统拒绝。`.trim();
+6. 你只能访问工作区目录内的文件；越界操作会被系统拒绝。
+${platform === 'android' ? '7. 手机端受硬件与 Android SDK 限制，打包 APK 可能失败；失败时如实说明原因，不要假装成功。' : ''}`.trim();
 }
 
 function summarize(name, args = {}) {
@@ -107,8 +113,15 @@ function previewContent(content) {
   return `共 ${text.length} 字符\n\n${head}`;
 }
 
+function getAgentApi() {
+  if (typeof window === 'undefined') return null;
+  if (window.codeAPI?.isDesktop) return window.codeAPI;
+  if (termuxAvailable()) return createTermuxApi();
+  return null;
+}
+
 export function agentAvailable() {
-  return typeof window !== 'undefined' && !!window.codeAPI?.isDesktop;
+  return !!getAgentApi();
 }
 
 export function agentConfirm({ title, detail, okText = '确认', cancelText = '取消', danger = false }) {
@@ -233,12 +246,13 @@ async function execTool(call, ctx) {
  * @returns {Promise<{text: string, usage: object, steps: number}>}
  */
 export async function runAgent({ model, history, workspace, signal, onText, onTool, requestConfirm }) {
-  const api = window.codeAPI;
-  if (!api?.isDesktop) throw new Error('当前环境不支持本地编程代理，请在桌面端使用。');
-  if (!workspace) throw new Error('请先选择工作区文件夹');
+  const api = getAgentApi();
+  if (!api) throw new Error('当前环境不支持本地编程代理。');
+  if (!workspace) throw new Error('请先选择工作区');
 
+  const platform = api.platform || (api.isDesktop ? 'desktop' : 'android');
   const messages = [
-    { role: 'system', content: buildSystemPrompt(workspace, model.systemPrompt) },
+    { role: 'system', content: buildSystemPrompt(workspace, model.systemPrompt, platform) },
     ...history,
   ];
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };

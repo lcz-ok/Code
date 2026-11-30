@@ -4,6 +4,10 @@ import {
 } from '../db.js';
 import { chatStream, buildMessages } from '../ai.js';
 import { runAgent, agentConfirm, agentAvailable } from '../agent.js';
+import {
+  termuxAvailable, termuxStatus, termuxRequestPermission, termuxProbe,
+  termuxOpenInstallPage, termuxOpenTermux, termuxOpenAppSettings, prepareTermuxWorkspace,
+} from '../termux.js';
 import { renderMarkdown } from '../markdown.js';
 import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
@@ -321,21 +325,79 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     }
   };
 
-  const chooseWorkspace = async () => {
-    if (!desktop) return false;
-    try {
-      const res = await window.codeAPI.pickWorkspace();
-      if (res?.path) {
-        workspacePath = res.path;
-        updateAgentUi();
-        toast(`工作区：${workspacePath}`, 'success', 3000);
-        return true;
-      }
-      return false;
-    } catch (err) {
-      toast(err?.message || '选择工作区失败', 'error', 3600);
+  const setupTermux = async () => {
+    const status = await termuxStatus();
+    if (!status.installed) {
+      const go = await agentConfirm({
+        title: '需要安装 Termux',
+        detail: '手机端执行命令需要 Termux（免费的 Linux 终端）。\n\n安装后先打开一次 Termux，等待初始化完成，再回到 Code 开启 AI 编程。',
+        okText: '打开下载页',
+      });
+      if (go) await termuxOpenInstallPage();
       return false;
     }
+    if (!status.permission) {
+      const request = await agentConfirm({
+        title: '需要 Termux 运行权限',
+        detail: 'Code 需要「在 Termux 环境中运行命令」权限。\n\n点击下方按钮请求授权；如果没有弹出授权框，可到系统设置 → 应用 → Code → 权限 → 额外权限中手动允许。',
+        okText: '请求授权',
+      });
+      if (!request) return false;
+      const granted = await termuxRequestPermission();
+      if (!granted) {
+        const go = await agentConfirm({
+          title: '权限尚未授予',
+          detail: '请在系统设置中允许 Code「在 Termux 环境中运行命令」，然后再试一次。',
+          okText: '打开应用设置',
+        });
+        if (go) await termuxOpenAppSettings();
+        return false;
+      }
+    }
+
+    toast('正在检测 Termux 环境…', 'info', 1800);
+    const probe = await termuxProbe();
+    if (!probe.ok) {
+      const go = await agentConfirm({
+        title: 'Termux 未允许外部命令',
+        detail: `请打开 Termux 执行下面两行命令，完成后重试：\n\necho "allow-external-apps=true" >> ~/.termux/termux.properties\ntermux-reload-settings\n\n${probe.message || ''}`,
+        okText: '打开 Termux',
+      });
+      if (go) await termuxOpenTermux();
+      return false;
+    }
+
+    try {
+      const ws = await prepareTermuxWorkspace();
+      workspacePath = ws;
+      updateAgentUi();
+      toast(`Termux 环境已就绪：${ws}`, 'success', 3200);
+      return true;
+    } catch (err) {
+      toast(err?.message || 'Termux 工作区创建失败', 'error', 3600);
+      return false;
+    }
+  };
+
+  const chooseWorkspace = async () => {
+    if (!desktop) return false;
+    if (window.codeAPI?.isDesktop) {
+      try {
+        const res = await window.codeAPI.pickWorkspace();
+        if (res?.path) {
+          workspacePath = res.path;
+          updateAgentUi();
+          toast(`工作区：${workspacePath}`, 'success', 3000);
+          return true;
+        }
+        return false;
+      } catch (err) {
+        toast(err?.message || '选择工作区失败', 'error', 3600);
+        return false;
+      }
+    }
+    if (termuxAvailable()) return setupTermux();
+    return false;
   };
 
   const newChatAction = () => {
@@ -536,7 +598,14 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
       updateAgentUi();
       if (agentMode) {
         toast('AI 编程已开启：可读写工作区文件并执行命令，每次操作前会询问你', 'info', 4000);
-        if (!workspacePath) await chooseWorkspace();
+        if (!workspacePath) {
+          const ready = await chooseWorkspace();
+          if (!ready) {
+            agentMode = false;
+            localStorage.setItem('code.agentMode', '0');
+            updateAgentUi();
+          }
+        }
       } else {
         toast('已关闭 AI 编程模式', 'info', 1600);
       }
@@ -630,7 +699,7 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
   refreshUserUi();
   renderChatList();
   updateAgentUi();
-  if (desktop) {
+  if (window.codeAPI?.isDesktop) {
     window.codeAPI.getWorkspace().then((res) => {
       if (res?.path) {
         workspacePath = res.path;
