@@ -146,6 +146,148 @@ export async function chatStream({ config, messages, onDelta, signal }) {
 }
 
 /**
+ * 流式调用支持工具（function calling）的 Chat Completions 接口。
+ * 返回 { text, toolCalls: [{ id, name, args }], usage }。
+ */
+export async function chatWithTools({ config, messages, tools, onDelta, signal }) {
+  const base = normalizeBase(config.baseUrl);
+  if (!base) throw new Error('尚未配置 API 地址，请联系管理员。');
+  if (!config.apiKey) throw new Error('尚未配置 API Key，请联系管理员。');
+  if (!config.model) throw new Error('尚未配置模型名称，请联系管理员。');
+
+  const body = {
+    model: config.model,
+    messages,
+    temperature: Number(config.temperature ?? 0.3),
+    max_tokens: Number(config.maxTokens || 4096),
+    stream: true,
+    stream_options: { include_usage: true },
+  };
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
+  }
+
+  let res;
+  try {
+    res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (e) {
+    throw friendlyNetworkError(e);
+  }
+
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const raw = await res.text();
+      try {
+        const j = JSON.parse(raw);
+        detail = j?.error?.message || j?.message || raw;
+      } catch { detail = raw; }
+    } catch { /* ignore */ }
+    const err = new Error(`API 返回 ${res.status}${detail ? '：' + String(detail).slice(0, 300) : ''}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  let full = '';
+  let usage = null;
+  const calls = new Map();
+
+  const mergeCall = (index, tc) => {
+    const idx = Number.isInteger(tc?.index) ? tc.index : index;
+    const cur = calls.get(idx) || { id: '', name: '', arguments: '' };
+    if (tc?.id) cur.id = tc.id;
+    if (tc?.function?.name) cur.name += tc.function.name;
+    if (tc?.function?.arguments) cur.arguments += tc.function.arguments;
+    calls.set(idx, cur);
+  };
+
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await res.json();
+    const msg = data?.choices?.[0]?.message || {};
+    if (msg.content) {
+      full = msg.content;
+      onDelta?.(full, full);
+    }
+    (msg.tool_calls || []).forEach((tc, i) => mergeCall(i, tc));
+    if (data?.usage) usage = data.usage;
+  } else if (res.body) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!line || line.startsWith(':') || !line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          let json;
+          try { json = JSON.parse(payload); } catch { continue; }
+          if (json.usage) usage = json.usage;
+          const choice = json.choices?.[0];
+          const delta = choice?.delta;
+          if (typeof delta?.content === 'string' && delta.content) {
+            full += delta.content;
+            onDelta?.(delta.content, full);
+          }
+          if (Array.isArray(delta?.tool_calls)) {
+            delta.tool_calls.forEach((tc) => mergeCall(Array.from(calls.keys()).length, tc));
+          }
+          if (choice?.finish_reason === 'error' && json.error) {
+            throw new Error(json.error.message || '模型返回错误');
+          }
+        }
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      if (e instanceof Error && e.message && !e.message.includes('fetch')) throw e;
+      throw friendlyNetworkError(e);
+    }
+  }
+
+  const toolCalls = Array.from(calls.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, call]) => {
+      let args = {};
+      try {
+        args = call.arguments ? JSON.parse(call.arguments) : {};
+      } catch { args = {}; }
+      return { id: call.id || `call_${index}`, name: call.name, args };
+    })
+    .filter(call => call.name);
+
+  if (!usage) {
+    const promptTokens = estimateMessageTokens(messages);
+    const completionTokens = estimateTokens(full);
+    usage = {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens,
+      estimated: true,
+    };
+  }
+  usage.total_tokens = Number(usage.total_tokens) ||
+    (Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0));
+
+  return { text: full, toolCalls, usage };
+}
+
+/**
  * 测试模型连通性。优先请求 /models，失败则发起一次极小的对话请求。
  */
 export async function testModel(config) {

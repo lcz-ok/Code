@@ -1,4 +1,4 @@
-const CACHE = 'code-shell-v2';
+const CACHE = 'code-shell-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './js/app.js',
   './js/db.js',
   './js/ai.js',
+  './js/agent.js',
   './js/crypto.js',
   './js/github.js',
   './js/markdown.js',

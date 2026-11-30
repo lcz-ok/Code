@@ -3,6 +3,7 @@ import {
   getChat, createChat, touchChat, deleteChat, logout, saveChats, chargeTokens,
 } from '../db.js';
 import { chatStream, buildMessages } from '../ai.js';
+import { runAgent, agentConfirm, agentAvailable } from '../agent.js';
 import { renderMarkdown } from '../markdown.js';
 import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
@@ -13,9 +14,12 @@ import { $, escapeHtml, uid, fmtTime, fmtNum, toast, confirmDialog } from '../ut
 
 let abortCtrl = null;
 let streaming = false;
+let agentMode = false;
+let workspacePath = '';
 
 function shellHtml(user, admin) {
   const theme = currentTheme();
+  const desktop = agentAvailable();
   return `
   <div class="shell" id="shell">
     <div class="nav-backdrop" id="nav-backdrop"></div>
@@ -62,12 +66,20 @@ function shellHtml(user, admin) {
       </div>
 
       <div class="composer-wrap">
+        <div class="agent-bar" id="agent-bar" ${agentMode && desktop ? '' : 'hidden'}>
+          <span class="agent-badge">${icon('zap')} AI 编程</span>
+          <button class="agent-ws" id="agent-ws" type="button" title="选择工作区文件夹">未选择工作区</button>
+          <span class="agent-hint">读写文件与执行命令前会先询问你</span>
+        </div>
         <div class="composer">
           <textarea id="composer-input" rows="1" placeholder="询问编程问题，或粘贴代码让我分析…"></textarea>
           <button class="send-btn" id="send-btn" type="button" title="发送" disabled>${icon('send')}</button>
         </div>
         <div class="composer-foot">
-          <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
+          <span class="foot-left">
+            ${desktop ? `<button class="agent-toggle ${agentMode ? 'active' : ''}" id="agent-toggle" type="button" title="让 AI 读写工作区文件并执行命令">${icon('code')} AI 编程</button>` : ''}
+            <span class="foot-tip"><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
+          </span>
           <span id="composer-hint"></span>
         </div>
       </div>
@@ -82,6 +94,8 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
   const user = currentUser();
   if (!user) { onLoggedOut?.(); return; }
   const admin = isAdmin(user);
+  const desktop = agentAvailable();
+  agentMode = desktop && localStorage.getItem('code.agentMode') === '1';
 
   root.innerHTML = shellHtml(user, admin);
 
@@ -228,7 +242,16 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     } else {
       const hasText = !!m.content;
       const typing = m.streaming && !hasText;
-      body = `<div class="md">${typing
+      const toolsHtml = m.tools?.length ? `<div class="agent-log">${m.tools.map(t => `
+        <div class="agent-step ${escapeHtml(t.status || '')}">
+          <div class="as-head">
+            <span class="as-dot"></span>
+            <span class="as-label">${escapeHtml(t.label || t.name || '工具')}</span>
+            <span class="as-status">${t.status === 'running' ? '执行中…' : t.status === 'error' ? '失败' : '完成'}</span>
+          </div>
+          ${t.output ? `<pre class="as-output">${escapeHtml(String(t.output).slice(-1200))}</pre>` : ''}
+        </div>`).join('')}</div>` : '';
+      body = `${toolsHtml}<div class="md">${typing
         ? '<span class="typing"><i></i><i></i><i></i></span>'
         : renderMarkdown(m.content || '')}</div>`;
     }
@@ -286,6 +309,35 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
 
   const focusComposer = () => { input.focus(); };
 
+  const updateAgentUi = () => {
+    const bar = $('#agent-bar');
+    if (bar) bar.hidden = !(agentMode && desktop);
+    const toggle = $('#agent-toggle');
+    if (toggle) toggle.classList.toggle('active', agentMode);
+    const ws = $('#agent-ws');
+    if (ws) {
+      ws.textContent = workspacePath || '未选择工作区';
+      ws.title = workspacePath || '点击选择工作区文件夹';
+    }
+  };
+
+  const chooseWorkspace = async () => {
+    if (!desktop) return false;
+    try {
+      const res = await window.codeAPI.pickWorkspace();
+      if (res?.path) {
+        workspacePath = res.path;
+        updateAgentUi();
+        toast(`工作区：${workspacePath}`, 'success', 3000);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      toast(err?.message || '选择工作区失败', 'error', 3600);
+      return false;
+    }
+  };
+
   const newChatAction = () => {
     const current = getChat();
     if (current && current.messages.length === 0) {
@@ -338,6 +390,13 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
       toast('积分已用完，请联系管理员增加积分，或等待下月 1 号刷新', 'error', 4200);
       return;
     }
+    if (agentMode && desktop && !workspacePath) {
+      const picked = await chooseWorkspace();
+      if (!picked) {
+        toast('AI 编程模式需要先选择工作区文件夹', 'error', 3600);
+        return;
+      }
+    }
 
     let chat = getChat();
     if (!chat) {
@@ -375,20 +434,43 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     const history = chat.messages
       .filter(m => m.id !== aiMsg.id && (m.role === 'user' || (m.role === 'assistant' && m.content && !m.error)))
       .map(m => ({ role: m.role, content: m.content }));
-    const apiMessages = buildMessages(history, model.systemPrompt);
+    const useAgent = agentMode && desktop && !!workspacePath;
 
     let usageInfo = null;
     try {
-      const res = await chatStream({
-        config: model,
-        messages: apiMessages,
-        signal: abortCtrl.signal,
-        onDelta: (_delta, full) => {
-          aiMsg.content = full;
-          scheduleStreamUpdate();
-        },
-      });
-      usageInfo = res.usage;
+      if (useAgent) {
+        const logs = [];
+        aiMsg.tools = logs;
+        const res = await runAgent({
+          model,
+          history,
+          workspace: workspacePath,
+          signal: abortCtrl.signal,
+          onText: (full) => {
+            aiMsg.content = full;
+            scheduleStreamUpdate();
+          },
+          onTool: (entry) => {
+            if (!logs.includes(entry)) logs.push(entry);
+            scheduleStreamUpdate();
+          },
+          requestConfirm: (opts) => agentConfirm(opts),
+        });
+        usageInfo = res.usage;
+        if (!aiMsg.content) aiMsg.content = res.text || '';
+      } else {
+        const apiMessages = buildMessages(history, model.systemPrompt);
+        const res = await chatStream({
+          config: model,
+          messages: apiMessages,
+          signal: abortCtrl.signal,
+          onDelta: (_delta, full) => {
+            aiMsg.content = full;
+            scheduleStreamUpdate();
+          },
+        });
+        usageInfo = res.usage;
+      }
       aiMsg.streaming = false;
       aiMsg.tokens = usageInfo.total_tokens;
       if (!aiMsg.content) aiMsg.content = '（模型没有返回内容）';
@@ -445,6 +527,23 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
   $('#new-chat').addEventListener('click', newChatAction);
   $('#menu-btn').addEventListener('click', () => { shell.classList.toggle('nav-open'); });
   $('#nav-backdrop').addEventListener('click', closeNav);
+
+  const agentToggle = $('#agent-toggle');
+  if (agentToggle) {
+    agentToggle.addEventListener('click', async () => {
+      agentMode = !agentMode;
+      localStorage.setItem('code.agentMode', agentMode ? '1' : '0');
+      updateAgentUi();
+      if (agentMode) {
+        toast('AI 编程已开启：可读写工作区文件并执行命令，每次操作前会询问你', 'info', 4000);
+        if (!workspacePath) await chooseWorkspace();
+      } else {
+        toast('已关闭 AI 编程模式', 'info', 1600);
+      }
+    });
+  }
+  const agentWsBtn = $('#agent-ws');
+  if (agentWsBtn) agentWsBtn.addEventListener('click', chooseWorkspace);
 
   listEl.addEventListener('click', async (e) => {
     const del = e.target.closest('[data-del]');
@@ -530,6 +629,15 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
 
   refreshUserUi();
   renderChatList();
+  updateAgentUi();
+  if (desktop) {
+    window.codeAPI.getWorkspace().then((res) => {
+      if (res?.path) {
+        workspacePath = res.path;
+        updateAgentUi();
+      }
+    }).catch(() => {});
+  }
 
   if (!state.currentChatId && state.chats.length) {
     state.currentChatId = state.chats[0].id;
