@@ -1,4 +1,4 @@
-const CACHE = 'code-shell-v4';
+const CACHE = 'code-shell-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './js/ai.js',
   './js/agent.js',
   './js/termux.js',
+  './js/localterm.js',
   './js/crypto.js',
   './js/github.js',
   './js/markdown.js',
@@ -20,6 +21,7 @@ const ASSETS = [
   './js/views/chat.js',
   './js/views/settings.js',
   './js/views/admin.js',
+  './js/views/terminal.js',
   './manifest.webmanifest',
   './assets/icon-192.png',
 ];

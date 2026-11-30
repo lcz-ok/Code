@@ -1031,6 +1031,53 @@ html[data-theme="plain"] .alert.warn { color: #92400e; }
   .auth-sub { display: none; }
 }
 
+/* 内置终端 */
+.terminal-body { display: flex; flex-direction: column; gap: 10px; }
+.term-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11.5px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.term-out {
+  margin: 0;
+  padding: 12px 14px;
+  height: 46vh;
+  min-height: 240px;
+  overflow: auto;
+  border-radius: 12px;
+  background: #0a0d12;
+  border: 1px solid #1c2430;
+  color: #c8f7d4;
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.term-form { display: flex; align-items: center; gap: 8px; }
+.term-prompt {
+  color: #34d399;
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+.term-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.term-input:focus { outline: none; border-color: var(--accent); }
+.term-actions { display: flex; gap: 8px; }
+
+@media (max-width: 720px) {
+  .term-out { height: 38vh; min-height: 180px; font-size: 12px; }
+}
+
 /* 滚动条（桌面） */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }

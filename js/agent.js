@@ -1,4 +1,5 @@
 import { chatWithTools } from './ai.js';
+import { createLocalTerminalApi, localTerminalAvailable } from './localterm.js';
 import { createTermuxApi, termuxAvailable } from './termux.js';
 import { escapeHtml } from './util.js';
 
@@ -66,10 +67,15 @@ const TOOL_DEFS = [
   },
 ];
 
-function buildSystemPrompt(workspace, basePrompt, platform) {
-  const env = platform === 'android'
-    ? `你运行在 Android 手机上，命令通过 Termux 提供的 Linux 环境执行（bash 语法）。可以用 pkg install 安装软件包，工作区是 Termux 内的 ${workspace}。`
-    : '你运行在 Windows 桌面应用中，命令使用 cmd 语法执行。';
+function buildSystemPrompt(workspace, basePrompt, engine) {
+  let env;
+  if (engine === 'termux') {
+    env = `你运行在 Android 手机上，命令通过 Termux 提供的 Linux 环境执行（bash 语法）。可以用 pkg install 安装软件包，工作区是 Termux 内的 ${workspace}。`;
+  } else if (engine === 'builtin') {
+    env = `你运行在 Android 手机上，命令通过应用内置终端执行（Android 自带的 /system/bin/sh 与 toybox 工具）。可以使用 ls、cat、mkdir、cp、mv、rm、grep、sed、find、tar 等常用命令，但没有包管理器，不能安装 node/npm/gradle，也无法编译 APK；不要尝试 apt/pkg install。工作区是 ${workspace}。`;
+  } else {
+    env = '你运行在 Windows 桌面应用中，命令使用 cmd 语法执行。';
+  }
 
   return `${String(basePrompt || '').trim()}
 
@@ -89,7 +95,7 @@ function buildSystemPrompt(workspace, basePrompt, platform) {
 4. 每次调用工具前，用一句简短中文说明你准备做什么。
 5. 任务完成后，用简体中文总结：改了哪些文件、如何运行、如何打包。不要编造未实际执行的结果。
 6. 你只能访问工作区目录内的文件；越界操作会被系统拒绝。
-${platform === 'android' ? '7. 手机端受硬件与 Android SDK 限制，打包 APK 可能失败；失败时如实说明原因，不要假装成功。' : ''}`.trim();
+${engine === 'termux' || engine === 'builtin' ? '7. 手机端工具链有限，打包 APK 可能无法完成；失败时如实说明原因，不要假装成功。' : ''}`.trim();
 }
 
 function summarize(name, args = {}) {
@@ -116,6 +122,7 @@ function previewContent(content) {
 function getAgentApi() {
   if (typeof window === 'undefined') return null;
   if (window.codeAPI?.isDesktop) return window.codeAPI;
+  if (localTerminalAvailable()) return createLocalTerminalApi();
   if (termuxAvailable()) return createTermuxApi();
   return null;
 }
@@ -250,9 +257,9 @@ export async function runAgent({ model, history, workspace, signal, onText, onTo
   if (!api) throw new Error('当前环境不支持本地编程代理。');
   if (!workspace) throw new Error('请先选择工作区');
 
-  const platform = api.platform || (api.isDesktop ? 'desktop' : 'android');
+  const engine = api.engine || (api.isDesktop ? 'desktop' : 'termux');
   const messages = [
-    { role: 'system', content: buildSystemPrompt(workspace, model.systemPrompt, platform) },
+    { role: 'system', content: buildSystemPrompt(workspace, model.systemPrompt, engine) },
     ...history,
   ];
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };

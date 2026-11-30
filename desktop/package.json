@@ -1,6 +1,6 @@
 {
   "name": "code-desktop",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "description": "Code — AI 编程助手桌面端（Electron）",
   "main": "main.js",
   "author": "lcz-ok",

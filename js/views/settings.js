@@ -8,6 +8,9 @@ import { AVATARS, avatarSvg } from '../avatars.js';
 import { applyTheme, currentTheme } from '../theme.js';
 import { escapeHtml, fmtNum, toast, nextMonthFirst } from '../util.js';
 import { openAdmin } from './admin.js';
+import { openTerminalPanel } from './terminal.js';
+import { localTerminalAvailable, localTerminalStatus } from '../localterm.js';
+import { termuxAvailable, termuxOpenInstallPage } from '../termux.js';
 import { manualCheckUpdate } from '../update.js';
 
 export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
@@ -22,6 +25,8 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
   const adminUser = isAdmin(user);
   const modelOverride = getUserModelOverride(user.id);
   const effModel = effectiveModel(user);
+  const terminalReady = localTerminalAvailable();
+  const termuxReady = termuxAvailable();
 
   const modelSection = adminUser
     ? `
@@ -130,6 +135,27 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
 
         ${modelSection}
 
+        ${terminalReady ? `
+        <div class="section">
+          <h3 class="section-title">终端</h3>
+          <p class="section-desc">内置终端使用 Android 系统自带 shell，无需下载大文件；命令与文件都在应用沙箱内运行。</p>
+          <div class="switch-row">
+            <div class="sr-text">
+              <div class="sr-title">内置终端</div>
+              <div class="sr-desc" id="term-desc">正在读取环境…</div>
+            </div>
+            <button class="btn sm" id="open-terminal" type="button">${icon('terminal')} 打开</button>
+          </div>
+          ${termuxReady ? `
+          <div class="switch-row">
+            <div class="sr-text">
+              <div class="sr-title">Termux 引擎（可选）</div>
+              <div class="sr-desc">需要 node、gradle 等完整 Linux 工具链时可安装 Termux；AI 编程默认使用内置终端。</div>
+            </div>
+            <button class="btn sm" id="termux-page" type="button">了解</button>
+          </div>` : ''}
+        </div>` : ''}
+
         <div class="section">
           <h3 class="section-title">关于</h3>
           <div class="switch-row">
@@ -161,6 +187,16 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
     </div>`;
 
   root.appendChild(wrap);
+
+  if (terminalReady) {
+    localTerminalStatus().then((st) => {
+      const el = wrap.querySelector('#term-desc');
+      if (!el) return;
+      el.textContent = st.available
+        ? `${st.shell || '/system/bin/sh'} · ${st.workspace || ''}`
+        : (st.message || '内置终端不可用');
+    }).catch(() => {});
+  }
 
   const close = () => { wrap.remove(); onClose?.(); };
 
@@ -198,6 +234,16 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
 
     if (e.target.closest('#check-update')) {
       manualCheckUpdate();
+      return;
+    }
+
+    if (e.target.closest('#open-terminal')) {
+      openTerminalPanel();
+      return;
+    }
+
+    if (e.target.closest('#termux-page')) {
+      termuxOpenInstallPage();
       return;
     }
 

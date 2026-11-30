@@ -11,6 +11,8 @@ import {
 import { renderMarkdown } from '../markdown.js';
 import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
+import { openTerminalPanel } from './terminal.js';
+import { localTerminalAvailable, localTerminalStart } from '../localterm.js';
 import { applyTheme, currentTheme, normalizeTheme } from '../theme.js';
 import { icon, LOGO_SVG } from '../icons.js';
 import { avatarSvg } from '../avatars.js';
@@ -24,6 +26,7 @@ let workspacePath = '';
 function shellHtml(user, admin) {
   const theme = currentTheme();
   const desktop = agentAvailable();
+  const localTerm = localTerminalAvailable();
   return `
   <div class="shell" id="shell">
     <div class="nav-backdrop" id="nav-backdrop"></div>
@@ -48,6 +51,7 @@ function shellHtml(user, admin) {
             <div class="urole" id="user-role"></div>
           </div>
           <div class="user-tools">
+            ${localTerm ? `<button class="icon-btn" id="terminal-btn" type="button" title="终端">${icon('terminal')}</button>` : ''}
             ${admin ? `<button class="icon-btn" id="admin-btn" type="button" title="管理后台">${icon('shield')}</button>` : ''}
             <button class="icon-btn" id="settings-btn" type="button" title="设置">${icon('settings')}</button>
             <button class="icon-btn" id="logout-btn" type="button" title="退出登录">${icon('logout')}</button>
@@ -396,6 +400,18 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
         return false;
       }
     }
+    if (localTerminalAvailable()) {
+      try {
+        const info = await localTerminalStart();
+        workspacePath = info.workspace;
+        updateAgentUi();
+        toast(`内置终端已就绪：${info.workspace}`, 'success', 3200);
+        return true;
+      } catch (err) {
+        toast(err?.message || '内置终端启动失败', 'error', 3600);
+        return false;
+      }
+    }
     if (termuxAvailable()) return setupTermux();
     return false;
   };
@@ -589,6 +605,8 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
   $('#new-chat').addEventListener('click', newChatAction);
   $('#menu-btn').addEventListener('click', () => { shell.classList.toggle('nav-open'); });
   $('#nav-backdrop').addEventListener('click', closeNav);
+
+  $('#terminal-btn')?.addEventListener('click', () => openTerminalPanel());
 
   const agentToggle = $('#agent-toggle');
   if (agentToggle) {
