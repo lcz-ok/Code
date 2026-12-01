@@ -6,6 +6,7 @@ import {
 import { icon } from '../icons.js';
 import { AVATARS, avatarSvg } from '../avatars.js';
 import { applyTheme, currentTheme } from '../theme.js';
+import { currentLanguage, savePreferences, applyDocumentLanguage } from '../preferences.js';
 import { escapeHtml, fmtNum, toast, nextMonthFirst } from '../util.js';
 import { openAdmin } from './admin.js';
 import { openTerminalPanel } from './terminal.js';
@@ -17,6 +18,7 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
   const user = currentUser();
   if (!user) return;
   const theme = currentTheme();
+  const language = currentLanguage();
   const unlimited = isUnlimited(user);
   const credits = unlimited ? Infinity : Math.max(0, Number(user.credits) || 0);
   const monthly = Number(state.config.monthlyCredits) || 500;
@@ -77,6 +79,14 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
       <div class="modal-body">
         <div class="section">
           <h3 class="section-title">外观</h3>
+          <div class="field">
+            <label for="pref-language">AI 回复语言 / AI response language</label>
+            <select class="input" id="pref-language">
+              <option value="zh-CN" ${language === 'zh-CN' ? 'selected' : ''}>简体中文</option>
+              <option value="en-US" ${language === 'en-US' ? 'selected' : ''}>English</option>
+            </select>
+            <p class="section-desc" style="margin:7px 0 0">控制 AI 的默认回复语言，修改后立即用于新消息。</p>
+          </div>
           <div class="theme-grid">
             <button class="theme-card ${theme === 'cool' ? 'active' : ''}" data-theme-choice="cool" type="button">
               <div class="theme-preview cool"></div>
@@ -206,6 +216,7 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
     const themeBtn = e.target.closest('[data-theme-choice]');
     if (themeBtn) {
       const t = applyTheme(themeBtn.dataset.themeChoice);
+      savePreferences({ theme: t });
       wrap.querySelectorAll('[data-theme-choice]').forEach(b => b.classList.toggle('active', b.dataset.themeChoice === t));
       onChanged?.({ theme: t });
       return;
@@ -251,6 +262,12 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
       close();
       onLogout?.();
     }
+  });
+
+  wrap.querySelector('#pref-language').addEventListener('change', (event) => {
+    savePreferences({ language: event.target.value });
+    applyDocumentLanguage();
+    toast('AI 回复语言已保存', 'success');
   });
 
   const reflectModel = () => {

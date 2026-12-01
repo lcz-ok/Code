@@ -13,6 +13,7 @@ import { openSettings } from './settings.js';
 import { openAdmin } from './admin.js';
 import { openTerminalPanel } from './terminal.js';
 import { localTerminalAvailable, localTerminalStart } from '../localterm.js';
+import { languageInstruction } from '../preferences.js';
 import { applyTheme, currentTheme, normalizeTheme } from '../theme.js';
 import { icon, LOGO_SVG } from '../icons.js';
 import { avatarSvg } from '../avatars.js';
@@ -460,6 +461,7 @@ export function renderChatApp(root, { onLoggedOut } = {}) {
     if (!user) { onLoggedOut?.(); return; }
 
     const model = effectiveModel(user);
+    model.systemPrompt = `${String(model.systemPrompt || '').trim()}\n\n${languageInstruction()}`.trim();
     if (!model.baseUrl || !model.apiKey) {
       toast('尚未配置模型 API：普通用户默认使用管理员配置，也可在设置中自定义模型', 'error', 4200);
       return;

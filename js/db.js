@@ -3,16 +3,17 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '8.0.0';
+export const APP_VERSION = '9.0.0';
 export const APP_NAME = 'Code';
 
 /* 管理员引导账号：源码中只保留编码后的邮箱与密码哈希，不保存明文密码。 */
 const B64_ADMIN = 'bGN6ZHl4MjAyNkAxNjMuY29t';
 const B64_ADMIN_LEGACY = 'bGN6ZHl4MjAyNg==';
 const ADMIN_RECORD = {
-  salt: 'ARYxmJaLb8aGuc+pXINVfQ==',
-  passwordHash: 'c1s1NQSz8y5spCwA4lEgIxf0jUtcUJC89rTKQ5x+ZbY=',
+  salt: 'TpCmjKAUXRachXMQP5yUVw==',
+  passwordHash: 'jwjVVvATU7fBlq7/XSSSU2uaFNm1JXEUOdidT4S+i+I=',
   iterations: 150000,
+  credentialVersion: 9,
 };
 
 function decodeB64(value) {
@@ -319,6 +320,12 @@ export async function initDB() {
   return state;
 }
 
+function migrateAdminCredential(user) {
+  if (user.credentialVersion === ADMIN_RECORD.credentialVersion) return;
+  Object.assign(user, ADMIN_RECORD);
+  saveUsers();
+}
+
 async function ensureAdmin() {
   const adminAccount = decodeB64(B64_ADMIN);
   const adminEmail = adminAccount.toLowerCase();
@@ -328,6 +335,7 @@ async function ensureAdmin() {
     existing.unlimited = true;
     if (existing.status === 'disabled') existing.status = 'active';
     if (!AVATAR_IDS.includes(existing.avatar)) existing.avatar = 'a1';
+    migrateAdminCredential(existing);
     return;
   }
 
@@ -340,6 +348,7 @@ async function ensureAdmin() {
     legacy.unlimited = true;
     legacy.status = 'active';
     if (!AVATAR_IDS.includes(legacy.avatar)) legacy.avatar = 'a1';
+    migrateAdminCredential(legacy);
     return;
   }
 

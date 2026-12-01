@@ -1,13 +1,19 @@
 import { initDB, state, currentUser } from './db.js';
 import { renderAuth } from './views/auth.js';
 import { renderChatApp } from './views/chat.js';
+import { renderOnboarding } from './views/onboarding.js';
 import { applyTheme } from './theme.js';
+import { getPreferences, hasCompletedSetup, applyDocumentLanguage } from './preferences.js';
 import { copyText, toast } from './util.js';
 import { autoCheckUpdate } from './update.js';
 
 const app = document.getElementById('app');
 
 function route() {
+  if (!hasCompletedSetup()) {
+    renderOnboarding(app, { onComplete: () => route() });
+    return;
+  }
   if (currentUser()) {
     renderChatApp(app, { onLoggedOut: () => route() });
   } else {
@@ -38,7 +44,9 @@ function registerSW() {
 }
 
 async function boot() {
-  applyTheme(localStorage.getItem('code.theme') || 'cool');
+  const prefs = getPreferences();
+  applyTheme(prefs.onboarded ? prefs.theme : (localStorage.getItem('code.theme') || 'cool'));
+  applyDocumentLanguage();
   try {
     await initDB();
   } catch (err) {

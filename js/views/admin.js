@@ -68,8 +68,8 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     const creditsCell = admin
       ? '<span class="badge admin">∞ 无限</span>'
       : `<div class="credits-edit">
-           <input type="number" min="0" step="1" value="${Number(u.credits) || 0}" data-credits-input="${u.id}" />
-           <button class="btn sm" data-act="save-credits" data-id="${u.id}">保存</button>
+           <input type="number" min="0" step="1" value="${Number(u.credits) || 0}" data-credits-input="${u.id}" aria-label="修改 ${escapeHtml(u.username)} 的积分" />
+           <button class="btn sm" data-act="save-credits" data-id="${u.id}" type="button">保存</button>
          </div>`;
     return `
       <tr>
@@ -128,7 +128,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
           <div>
             <h3 class="section-title" style="margin:0">用户（${users.length}）</h3>
-            <p class="tiny muted" style="margin:5px 0 0">每月 1 号自动把普通用户积分刷新为 ${state.config.monthlyCredits}。1 积分 = 10 令牌。点「对话」可查看该用户上传到云端的聊天数据。</p>
+            <p class="tiny muted" style="margin:5px 0 0">可直接修改任意普通用户的积分并保存，也可一键重置本月积分。每月 1 号自动刷新为 ${state.config.monthlyCredits}，1 积分 = 10 令牌。点「对话」可查看云端聊天数据。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm" data-act="toggle-add">${showAddForm ? '收起表单' : '新增用户'}</button>
@@ -138,7 +138,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         ${showAddForm ? addUserForm() : ''}
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>用户</th><th>角色</th><th>积分</th><th>本月令牌</th><th>状态</th><th>操作</th></tr></thead>
+            <thead><tr><th>用户</th><th>角色</th><th>积分（可编辑）</th><th>本月令牌</th><th>状态</th><th>操作</th></tr></thead>
             <tbody>${users.map(userRow).join('')}</tbody>
           </table>
         </div>
