@@ -2,7 +2,7 @@ import {
   state, currentUser, isAdmin, isUnlimited, saveConfig,
   setUserCredits, setUserStatus, deleteUser, createUserByAdmin, resetAllCreditsNow,
   resetUserPassword, connectSync, disconnectSync, pullSync, pushSync, testSyncConnection,
-  syncInfo, REPO_OWNER, REPO_NAME, DATA_BRANCH, fetchUserChats,
+  syncInfo, REPO_OWNER, REPO_NAME, DATA_BRANCH, GITCODE_OWNER, GITCODE_REPO, GITCODE_LABEL, fetchUserChats,
 } from '../db.js';
 import { icon } from '../icons.js';
 import { avatarSvg } from '../avatars.js';
@@ -43,7 +43,15 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
   let tab = 'users';
   let showAddForm = false;
   const panel = wrap.querySelector('#admin-panel');
-  const close = () => { wrap.remove(); onClose?.(); };
+  const onCloudSync = () => {
+    if (tab === 'users' && document.body.contains(wrap)) renderPanel();
+  };
+  window.addEventListener('code:sync', onCloudSync);
+  const close = () => {
+    window.removeEventListener('code:sync', onCloudSync);
+    wrap.remove();
+    onClose?.();
+  };
 
   wrap.querySelector('[data-close]').addEventListener('click', close);
   wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
@@ -121,8 +129,8 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         <div class="status-line" style="margin-bottom:14px">
           <span class="status-dot ${s.connected ? 'on' : 'off'}"></span>
           <span style="flex:1;min-width:0">${s.connected
-            ? `云端已连接 ${escapeHtml(s.owner)}/${escapeHtml(s.repo)}：所有注册用户的账号与对话数据都上传至 GitHub，可在此查看。`
-            : '本地模式：用户数据仅保存在各自设备。请到「数据同步」配置 GitHub 并开启共享，之后所有注册用户的数据都会自动上传。'}</span>
+            ? `云端已连接 ${escapeHtml(s.owner)}/${escapeHtml(s.repo)}：所有注册用户的账号与对话数据都会自动上传至 GitCode，每 10 分钟同步一次，可在此查看。`
+            : '当前未连接 GitCode。请到「数据同步」检查仓库与访问密钥。'}</span>
           ${s.connected ? '<button class="btn sm" data-act="refresh-users" type="button">刷新云端数据</button>' : ''}
         </div>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
@@ -150,7 +158,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     return `
       <div class="section">
         <div class="alert info">${icon('alert')}<div>此模型配置是<strong>所有账号的默认模型</strong>。只需填写接口地址、API Key 与模型名，保存后立即对所有用户生效；用户也可以在「设置 → 模型」中自定义，未自定义时始终跟随这里。</div></div>
-        <div class="alert warn">${icon('alert')}<div>API Key 会写入应用数据。如果 GitHub 数据仓库是公开仓库，密钥可能被他人读取；建议使用独立的私有数据仓库，或仅在本地模式下保存。</div></div>
+        <div class="alert warn">${icon('alert')}<div>API Key 会写入应用数据。请只在私有 GitCode 数据仓库中保存；当前内置数据仓库为私有仓库。</div></div>
         <div class="field">
           <label>服务预设</label>
           <select class="input" id="m-preset">
@@ -221,24 +229,16 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
             : '当前为本地模式，数据仅保存在本设备'}
         </div>
         <div class="alert warn">${icon('alert')}<div>
-          使用 GitHub 作为数据后端：需要一个具有 <code>Contents</code> 读写权限的令牌。
-          启用「共享此同步配置」后，令牌会写入公开的 <code>sync.json</code>，本站所有访问者都能自动连接并读写同一份数据；
-          请使用仅限该仓库的细粒度令牌，并自行评估风险。
+          数据后端为 GitCode OpenAPI v5，数据仓库路径为 <code>${GITCODE_OWNER}/${GITCODE_REPO}</code>（显示名「${GITCODE_LABEL}」）。
+          访问密钥已内置在应用中，用户无需填写；注册账号、对话与配置会自动上传，并每 10 分钟同步一次。
         </div></div>
         <div class="form-row">
-          <div class="field"><label>仓库所有者</label><input class="input" id="s-owner" value="${escapeHtml(s.owner || REPO_OWNER)}" /></div>
-          <div class="field"><label>仓库名</label><input class="input" id="s-repo" value="${escapeHtml(s.repo || REPO_NAME)}" /></div>
+          <div class="field"><label>仓库所有者</label><input class="input" id="s-owner" value="${escapeHtml(s.owner || GITCODE_OWNER)}" /></div>
+          <div class="field"><label>仓库路径（不是显示名）</label><input class="input" id="s-repo" value="${escapeHtml(s.repo || GITCODE_REPO)}" /></div>
         </div>
         <div class="form-row">
           <div class="field"><label>数据分支</label><input class="input mono" id="s-branch" value="${escapeHtml(s.branch || DATA_BRANCH)}" /></div>
-          <div class="field"><label>访问令牌</label><input class="input mono" id="s-token" type="password" value="${escapeHtml(s.token || '')}" placeholder="github_pat_..." /></div>
-        </div>
-        <div class="switch-row">
-          <div class="sr-text">
-            <div class="sr-title">共享此同步配置</div>
-            <div class="sr-desc">写入 sync.json，让所有访问设备自动使用同一份云端数据（令牌将公开）。</div>
-          </div>
-          <label class="switch"><input type="checkbox" id="s-shared" ${s.shared ? 'checked' : ''} /><span class="track"></span></label>
+          <div class="field"><label>访问密钥</label><input class="input mono" id="s-token" type="password" value="${escapeHtml(s.token || '')}" placeholder="GitCode 全局访问密钥" /></div>
         </div>
         <div class="form-actions">
           <button class="btn" id="s-test" type="button">测试连接</button>
@@ -246,7 +246,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
           ${s.connected ? '<button class="btn" id="s-pull" type="button">从云端拉取</button><button class="btn" id="s-push" type="button">上传到云端</button><button class="btn danger" id="s-disconnect" type="button">断开连接</button>' : ''}
         </div>
         <p class="tiny muted" style="margin-top:10px">
-          数据文件：users.json、config.json、chats/*.json${s.shared ? '、sync.json' : ''}
+          数据文件：users.json、config.json、chats/*.json
           ${s.lastSyncAt ? ' · 上次同步 ' + fmtDateTime(s.lastSyncAt) : ''}
         </p>
       </div>`;
@@ -262,7 +262,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
           <h2 style="word-break:break-all">对话数据 · ${escapeHtml(u.username)}</h2>
           <button class="icon-btn" data-close title="关闭">${icon('close')}</button>
         </div>
-        <div class="modal-body"><p class="section-desc">正在读取${s.connected ? ' GitHub 云端' : '本设备'}数据…</p></div>
+        <div class="modal-body"><p class="section-desc">正在读取${s.connected ? ' GitCode 云端' : '本设备'}数据…</p></div>
       </div>`;
     document.body.appendChild(cw);
     const closeViewer = () => cw.remove();
@@ -281,11 +281,11 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
     const msgCount = c => Array.isArray(c.messages) ? c.messages.length : 0;
     const totalMsgs = chats.reduce((a, c) => a + msgCount(c), 0);
     if (!chats.length) {
-      body.innerHTML = `<p class="section-desc">该用户暂无对话数据。${s.connected ? '用户开始聊天后，对话会自动上传到 GitHub。' : '当前为本地模式，只能看到本设备上的数据；配置 GitHub 同步后可查看所有用户数据。'}</p>`;
+      body.innerHTML = `<p class="section-desc">该用户暂无对话数据。${s.connected ? '用户开始聊天后，对话会自动上传到 GitCode。' : '当前未连接 GitCode，只能看到本设备上的数据。'}</p>`;
       return;
     }
     body.innerHTML = `
-      <p class="section-desc" style="margin-top:0">共 ${chats.length} 个对话 · ${totalMsgs} 条消息 · 累计 ${fmtNum(u.totalTokens || 0)} 令牌${s.connected ? ' · 数据来源：GitHub 云端' : ' · 数据来源：本设备'}</p>
+      <p class="section-desc" style="margin-top:0">共 ${chats.length} 个对话 · ${totalMsgs} 条消息 · 累计 ${fmtNum(u.totalTokens || 0)} 令牌${s.connected ? ' · 数据来源：GitCode 云端' : ' · 数据来源：本设备'}</p>
       ${chats.map(c => `
         <details class="cv-chat">
           <summary><span class="cv-title">${escapeHtml(c.title || '未命名对话')}</span><span class="tiny muted">${msgCount(c)} 条 · ${fmtDateTime(c.updatedAt || c.createdAt)}</span></summary>
@@ -325,7 +325,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
       repo: panel.querySelector('#s-repo').value.trim(),
       branch: panel.querySelector('#s-branch').value.trim() || DATA_BRANCH,
       token: panel.querySelector('#s-token').value.trim(),
-      shared: panel.querySelector('#s-shared').checked,
+      shared: false,
     };
   }
 
@@ -554,7 +554,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
         const cfg = readSyncForm();
         if (!cfg.owner || !cfg.repo || !cfg.token) { toast('请完整填写仓库信息与令牌', 'error'); return; }
         const ok = await confirmDialog({
-          title: '连接 GitHub 数据仓库',
+          title: '连接 GitCode 数据仓库',
           message: '连接后将优先使用云端 users.json 数据；若云端为空，则上传本地数据。连接成功后页面会自动刷新。',
           okText: '连接',
         });
@@ -608,7 +608,7 @@ export function openAdmin(root, { onClose, onChanged } = {}) {
 
       panel.querySelector('#s-disconnect')?.addEventListener('click', async () => {
         const ok = await confirmDialog({
-          title: '断开 GitHub 同步',
+          title: '断开 GitCode 同步',
           message: '断开后将回到本地模式，当前设备的数据仍会保留。若已开启共享配置，也会同时关闭其他设备的自动连接。',
           danger: true,
           okText: '断开',

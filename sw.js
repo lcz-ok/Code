@@ -1,4 +1,4 @@
-const CACHE = 'code-shell-v6';
+const CACHE = 'code-shell-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const ASSETS = [
   './js/termux.js',
   './js/localterm.js',
   './js/preferences.js',
+  './js/gitcode.js',
+  './js/gitcode-config.js',
   './js/crypto.js',
   './js/github.js',
   './js/markdown.js',

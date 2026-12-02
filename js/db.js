@@ -1,9 +1,10 @@
-import { GitHubAPI, fetchSharedSyncConfig } from './github.js';
+import { GitCodeAPI } from './gitcode.js';
+import { GITCODE_DEFAULT } from './gitcode-config.js';
 import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '9.0.0';
+export const APP_VERSION = '10.0.0';
 export const APP_NAME = 'Code';
 
 /* 管理员引导账号：源码中只保留编码后的邮箱与密码哈希，不保存明文密码。 */
@@ -38,7 +39,10 @@ function detectDeployTarget() {
 const DEPLOY = detectDeployTarget();
 export const REPO_OWNER = DEPLOY.owner;
 export const REPO_NAME = DEPLOY.repo;
-export const DATA_BRANCH = 'data';
+export const DATA_BRANCH = GITCODE_DEFAULT.branch;
+export const GITCODE_OWNER = GITCODE_DEFAULT.owner;
+export const GITCODE_REPO = GITCODE_DEFAULT.repo;
+export const GITCODE_LABEL = GITCODE_DEFAULT.label;
 
 const KEYS = {
   users: 'code.users',
@@ -79,13 +83,14 @@ export const DEFAULT_CONFIG = {
 };
 
 export const DEFAULT_SYNC = {
-  enabled: false,
-  owner: REPO_OWNER,
-  repo: REPO_NAME,
-  branch: DATA_BRANCH,
-  token: '',
-  // 默认共享：管理员配置一次后，所有注册用户的设备自动连接同一份云端数据
-  shared: true,
+  enabled: true,
+  provider: 'gitcode',
+  owner: GITCODE_DEFAULT.owner,
+  repo: GITCODE_DEFAULT.repo,
+  branch: GITCODE_DEFAULT.branch,
+  token: GITCODE_DEFAULT.token,
+  // 数据仓库为私有仓库；访问密钥已内置，所有设备自动连接，无需用户输入
+  shared: false,
 };
 
 export const state = {
@@ -101,8 +106,10 @@ export const state = {
   syncError: '',
 };
 
-let ghRef = null;
+let gcRef = null;
 let lastSyncToastAt = 0;
+let syncTimer = null;
+let syncInFlight = false;
 
 const pushTimers = new Map();
 
@@ -168,14 +175,27 @@ function saveLocalSync() {
   writeJson(KEYS.sync, state.sync);
 }
 
+function ensureCloudRef() {
+  if (!gcRef && state.sync?.enabled && state.sync?.token && state.sync?.provider === 'gitcode') {
+    try {
+      gcRef = new GitCodeAPI(state.sync);
+      state.mode = 'gitcode';
+    } catch {
+      return null;
+    }
+  }
+  return gcRef;
+}
+
 function schedulePush(path, getContent, { quiet = false } = {}) {
-  if (!ghRef) return;
   clearTimeout(pushTimers.get(path));
   pushTimers.set(path, setTimeout(async () => {
     pushTimers.delete(path);
+    const ref = ensureCloudRef();
+    if (!ref) return;
     try {
       const content = typeof getContent === 'function' ? getContent() : getContent;
-      await ghRef.putFile(path, content, `data: update ${path}`);
+      await ref.putFile(path, content, `data: update ${path}`);
       state.lastSyncAt = Date.now();
       state.syncError = '';
     } catch (e) {
@@ -261,42 +281,34 @@ export async function initDB() {
   migrateUsers();
   state.sessionId = localStorage.getItem(KEYS.session) || null;
 
+  let cloudUsers = null;
+  let cloudConfig = null;
+  let cloudReachable = false;
+
   const localSync = readJson(KEYS.sync, null);
   if (localSync && typeof localSync === 'object') {
     state.sync = { ...DEFAULT_SYNC, ...localSync };
   }
-
-  if (!state.sync.enabled || !state.sync.token) {
-    const shared = await fetchSharedSyncConfig(
-      state.sync.owner || REPO_OWNER,
-      state.sync.repo || REPO_NAME,
-      state.sync.branch || DATA_BRANCH
-    ).catch(() => null);
-    if (shared && shared.token && shared.enabled !== false) {
-      state.sync = {
-        ...DEFAULT_SYNC,
-        ...shared,
-        enabled: true,
-        owner: shared.owner || state.sync.owner || REPO_OWNER,
-        repo: shared.repo || state.sync.repo || REPO_NAME,
-        branch: shared.branch || state.sync.branch || DATA_BRANCH,
-      };
-      saveLocalSync();
-    }
+  // 旧版使用 GitHub 数据同步，升级后统一切换到 GitCode 数据仓库
+  if (state.sync.provider !== 'gitcode' || !state.sync.token) {
+    state.sync = { ...DEFAULT_SYNC };
+    saveLocalSync();
   }
 
   if (state.sync.enabled && state.sync.token) {
-    ghRef = new GitHubAPI(state.sync);
+    gcRef = new GitCodeAPI(state.sync);
+    state.mode = 'gitcode';
     try {
-      const remoteUsers = await ghRef.getJson('users.json', null);
-      const remoteConfig = await ghRef.getJson('config.json', null);
-      if (remoteUsers && Array.isArray(remoteUsers.users)) state.users = remoteUsers.users;
-      if (remoteConfig) state.config = mergeConfig(remoteConfig);
-      state.mode = 'github';
+      cloudUsers = await gcRef.getJson('users.json', null);
+      cloudConfig = await gcRef.getJson('config.json', null);
+      if (cloudUsers && Array.isArray(cloudUsers.users) && cloudUsers.users.length) {
+        state.users = cloudUsers.users;
+      }
+      if (cloudConfig) state.config = mergeConfig({ ...state.config, ...cloudConfig });
+      cloudReachable = true;
     } catch (e) {
-      console.warn('[sync] 初始化拉取失败', e);
+      console.warn('[sync] GitCode 初始化拉取失败', e);
       state.syncError = e.message;
-      state.mode = 'local';
     }
   }
 
@@ -305,6 +317,24 @@ export async function initDB() {
 
   persistUsers();
   persistConfig();
+
+  if (gcRef && cloudReachable) {
+    try {
+      if (!cloudUsers || !Array.isArray(cloudUsers.users) || !cloudUsers.users.length) {
+        await gcRef.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: init users');
+      }
+      if (!cloudConfig) {
+        await gcRef.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: init config');
+      }
+      state.lastSyncAt = Date.now();
+      state.syncError = '';
+    } catch (e) {
+      console.warn('[sync] GitCode 初始化上传失败', e);
+      state.syncError = e.message;
+    }
+  }
+
+  startPeriodicSync();
 
   if (state.sessionId) {
     const u = currentUser();
@@ -416,9 +446,9 @@ export function saveChats() {
 
 export async function loadChats(userId) {
   let chats = readJson(KEYS.chats + userId, null);
-  if (ghRef) {
+  if (gcRef) {
     try {
-      const remote = await ghRef.getJson(`chats/${userId}.json`, null);
+      const remote = await gcRef.getJson(`chats/${userId}.json`, null);
       if (remote && Array.isArray(remote.chats)) chats = remote.chats;
     } catch (e) {
       console.warn('[sync] 读取对话失败', e);
@@ -433,12 +463,12 @@ export async function loadChats(userId) {
 
 /**
  * 管理员查看任意用户的对话数据。
- * 云端模式直接读取 GitHub 上 chats/<userId>.json；本地模式读取本设备缓存。
+ * 云端模式直接读取 GitCode 上 chats/<userId>.json；本地模式读取本设备缓存。
  */
 export async function fetchUserChats(userId) {
-  if (ghRef) {
+  if (gcRef) {
     try {
-      const remote = await ghRef.getJson(`chats/${userId}.json`, null);
+      const remote = await gcRef.getJson(`chats/${userId}.json`, null);
       if (remote && Array.isArray(remote.chats)) return remote.chats;
       return [];
     } catch (e) {
@@ -666,7 +696,73 @@ export function resetAllCreditsNow() {
   saveUsers();
 }
 
-/* ---------------- GitHub 同步 ---------------- */
+/* ---------------- GitCode 数据同步 ---------------- */
+
+/**
+ * 每 10 分钟合并一次云端数据：拉取其他设备的注册用户与配置，
+ * 再把本机最新数据推回 GitCode，避免多设备互相覆盖。
+ */
+async function mergeCloudData() {
+  if (!gcRef) return;
+  const remoteUsers = await gcRef.getJson('users.json', null).catch(() => null);
+  const remoteConfig = await gcRef.getJson('config.json', null).catch(() => null);
+
+  if (remoteUsers && Array.isArray(remoteUsers.users)) {
+    const map = new Map(remoteUsers.users.map(user => [user.id, user]));
+    for (const user of state.users) {
+      if (!map.has(user.id)) map.set(user.id, user);
+    }
+    state.users = Array.from(map.values());
+  }
+  if (remoteConfig) state.config = mergeConfig({ ...state.config, ...remoteConfig });
+
+  await ensureAdmin();
+  await monthlyReset();
+  persistUsers();
+  persistConfig();
+
+  await gcRef.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: sync users');
+  await gcRef.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: sync config');
+
+  if (state.sessionId) {
+    const remoteChats = await gcRef.getJson(`chats/${state.sessionId}.json`, null).catch(() => null);
+    const map = new Map();
+    for (const chat of remoteChats?.chats || []) map.set(chat.id, chat);
+    for (const chat of state.chats) map.set(chat.id, chat);
+    state.chats = Array.from(map.values())
+      .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+    await gcRef.putJson(`chats/${state.sessionId}.json`, { chats: state.chats, updatedAt: Date.now() }, 'chore: sync chats');
+    try {
+      localStorage.setItem(KEYS.chats + state.sessionId, JSON.stringify(state.chats));
+    } catch { /* ignore */ }
+  }
+
+  state.lastSyncAt = Date.now();
+  state.syncError = '';
+}
+
+export async function syncNow() {
+  if (!ensureCloudRef() || syncInFlight) return false;
+  syncInFlight = true;
+  try {
+    await mergeCloudData();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('code:sync', { detail: { at: state.lastSyncAt } }));
+    }
+    return true;
+  } catch (e) {
+    state.syncError = e.message;
+    console.warn('[sync] GitCode 定时同步失败', e);
+    return false;
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+export function startPeriodicSync() {
+  if (syncTimer) return;
+  syncTimer = setInterval(() => { syncNow().catch(() => {}); }, 10 * 60 * 1000);
+}
 
 export function syncInfo() {
   return {
@@ -674,30 +770,30 @@ export function syncInfo() {
     mode: state.mode,
     lastSyncAt: state.lastSyncAt,
     error: state.syncError,
-    connected: !!ghRef,
+    connected: !!gcRef,
   };
 }
 
 export async function connectSync(cfg) {
   const next = {
     enabled: true,
+    provider: 'gitcode',
     owner: String(cfg.owner || '').trim(),
     repo: String(cfg.repo || '').trim(),
     branch: String(cfg.branch || DATA_BRANCH).trim(),
     token: String(cfg.token || '').trim(),
-    shared: !!cfg.shared,
+    shared: false,
   };
-  if (!next.owner || !next.repo || !next.token) throw new Error('请完整填写仓库所有者、仓库名与令牌');
-  const gh = new GitHubAPI(next);
-  await gh.verify();
-  await gh.ensureBranch();
+  if (!next.owner || !next.repo || !next.token) throw new Error('请完整填写仓库所有者、仓库路径与访问密钥');
+  const gc = new GitCodeAPI(next);
+  await gc.verify();
 
-  const remoteUsers = await gh.getJson('users.json', null);
-  const remoteConfig = await gh.getJson('config.json', null);
+  const remoteUsers = await gc.getJson('users.json', null);
+  const remoteConfig = await gc.getJson('config.json', null);
 
   state.sync = next;
-  ghRef = gh;
-  state.mode = 'github';
+  gcRef = gc;
+  state.mode = 'gitcode';
   state.syncError = '';
 
   if (remoteUsers && Array.isArray(remoteUsers.users) && remoteUsers.users.length) {
@@ -713,37 +809,27 @@ export async function connectSync(cfg) {
   persistConfig();
   saveLocalSync();
 
-  await gh.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: init users data');
-  await gh.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: init config data');
-  if (next.shared) {
-    await gh.putJson('sync.json', { ...next, enabled: true }, 'chore: share sync config');
-  }
+  await gc.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: init users data');
+  await gc.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: init config data');
 
   state.lastSyncAt = Date.now();
   return { pulled: !!remoteUsers, owner: next.owner, repo: next.repo, branch: next.branch };
 }
 
 export async function disconnectSync() {
-  const gh = ghRef;
-  const cfg = state.sync;
-  if (gh && cfg.shared) {
-    try {
-      await gh.putJson('sync.json', { ...cfg, enabled: false, token: '' }, 'chore: disable shared sync');
-    } catch (e) {
-      console.warn('[sync] 关闭共享配置失败', e);
-    }
-  }
-  ghRef = null;
+  gcRef = null;
   state.mode = 'local';
-  state.sync = { ...cfg, enabled: false, token: '', shared: false };
+  state.sync = { ...state.sync, enabled: false, token: '', shared: false };
   saveLocalSync();
 }
 
 export async function pullSync() {
-  if (!ghRef) throw new Error('尚未连接 GitHub');
-  const remoteUsers = await ghRef.getJson('users.json', null);
-  const remoteConfig = await ghRef.getJson('config.json', null);
-  if (remoteUsers && Array.isArray(remoteUsers.users)) state.users = remoteUsers.users;
+  if (!gcRef) throw new Error('尚未连接 GitCode');
+  const remoteUsers = await gcRef.getJson('users.json', null);
+  const remoteConfig = await gcRef.getJson('config.json', null);
+  if (remoteUsers && Array.isArray(remoteUsers.users) && remoteUsers.users.length) {
+    state.users = remoteUsers.users;
+  }
   if (remoteConfig) state.config = mergeConfig(remoteConfig);
   await ensureAdmin();
   await monthlyReset();
@@ -754,21 +840,18 @@ export async function pullSync() {
 }
 
 export async function pushSync() {
-  if (!ghRef) throw new Error('尚未连接 GitHub');
-  await ghRef.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: upload users');
-  await ghRef.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: upload config');
+  if (!gcRef) throw new Error('尚未连接 GitCode');
+  await gcRef.putJson('users.json', { users: state.users, updatedAt: Date.now() }, 'chore: upload users');
+  await gcRef.putJson('config.json', { ...state.config, updatedAt: Date.now() }, 'chore: upload config');
   if (state.sessionId) {
-    await ghRef.putJson(`chats/${state.sessionId}.json`, { chats: state.chats, updatedAt: Date.now() }, 'chore: upload chats');
-  }
-  if (state.sync.shared) {
-    await ghRef.putJson('sync.json', { ...state.sync, enabled: true }, 'chore: share sync config');
+    await gcRef.putJson(`chats/${state.sessionId}.json`, { chats: state.chats, updatedAt: Date.now() }, 'chore: upload chats');
   }
   state.lastSyncAt = Date.now();
   return true;
 }
 
 export async function testSyncConnection(cfg) {
-  const gh = new GitHubAPI({ ...DEFAULT_SYNC, ...cfg });
-  const repo = await gh.verify();
+  const gc = new GitCodeAPI({ ...DEFAULT_SYNC, ...cfg });
+  const repo = await gc.verify();
   return { repo: repo.full_name, private: repo.private, defaultBranch: repo.default_branch };
 }

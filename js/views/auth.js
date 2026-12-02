@@ -48,7 +48,7 @@ export function renderAuth(root, { onSuccess }) {
 
         <div class="auth-hint">
           账号为邮箱格式，注册后不可修改；忘记密码请联系管理员。
-          ${state.mode === 'github' ? '<br/>已连接 GitHub 云端数据。' : ''}
+          ${state.mode === 'gitcode' ? '<br/>已连接 GitCode 云端数据。' : ''}
         </div>
       </div>
     </div>`;

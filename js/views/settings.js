@@ -177,8 +177,8 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
             <button class="btn sm" id="check-update" type="button">${icon('refresh')} 检查更新</button>
           </div>
           <div class="switch-row">
-            <div class="sr-text"><div class="sr-title">数据存储</div><div class="sr-desc">${sync.mode === 'github' ? `已连接 GitHub：${escapeHtml(sync.owner)}/${escapeHtml(sync.repo)} · ${escapeHtml(sync.branch)}` : '本地浏览器存储（可在管理后台连接 GitHub 云端）'}</div></div>
-            <span class="badge ${sync.mode === 'github' ? 'ok' : 'neutral'}">${sync.mode === 'github' ? '云端' : '本地'}</span>
+            <div class="sr-text"><div class="sr-title">数据存储</div><div class="sr-desc">${sync.mode === 'gitcode' ? `已连接 GitCode：${escapeHtml(sync.owner)}/${escapeHtml(sync.repo)} · ${escapeHtml(sync.branch)} · 每 10 分钟同步` : '本地浏览器存储（可在管理后台检查 GitCode 云端）'}</div></div>
+            <span class="badge ${sync.mode === 'gitcode' ? 'ok' : 'neutral'}">${sync.mode === 'gitcode' ? '云端' : '本地'}</span>
           </div>
           <div class="switch-row">
             <div class="sr-text"><div class="sr-title">当前模型</div><div class="sr-desc mono">${escapeHtml(state.config.model?.model || '未配置')}</div></div>
