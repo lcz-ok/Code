@@ -1,0 +1,23 @@
+{
+  "users": [
+    {
+      "id": "u_cb8d2b3c8f684732",
+      "username": "lczdyx2026@163.com",
+      "displayName": "lczdyx2026@163.com",
+      "avatar": "a1",
+      "role": "admin",
+      "unlimited": true,
+      "status": "active",
+      "credits": 500,
+      "monthTokens": 0,
+      "totalTokens": 0,
+      "lastReset": "2026-12",
+      "createdAt": 1796185860271,
+      "salt": "TpCmjKAUXRachXMQP5yUVw==",
+      "passwordHash": "jwjVVvATU7fBlq7/XSSSU2uaFNm1JXEUOdidT4S+i+I=",
+      "iterations": 150000,
+      "credentialVersion": 9
+    }
+  ],
+  "updatedAt": 1796186078595
+}
