@@ -1,6 +1,6 @@
 {
   "name": "code-ai-assistant",
-  "version": "10.0.0",
+  "version": "11.0.0",
   "private": true,
   "type": "module",
   "description": "Code — AI 编程助手（Web / 桌面 / 安卓），数据可托管在 GitHub。",

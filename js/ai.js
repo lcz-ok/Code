@@ -2,6 +2,16 @@ function normalizeBase(baseUrl) {
   return String(baseUrl || '').trim().replace(/\/+$/, '');
 }
 
+/**
+ * Android WebView 会执行浏览器的 CORS 预检，而部分服务（如智谱）的预检不返回
+ * 跨域头，导致请求被拦截。开启 CapacitorHttp 后 POST 走原生请求，可绕过 CORS，
+ * 但原生请求不支持流式读取，因此移动端改用一次性 JSON 返回。
+ */
+function isNativeRuntime() {
+  const cap = typeof window !== 'undefined' ? window.Capacitor : null;
+  return !!cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform();
+}
+
 export function estimateTokens(text) {
   if (!text) return 0;
   let cjk = 0;
@@ -57,8 +67,9 @@ export async function chatStream({ config, messages, onDelta, signal }) {
         messages,
         temperature: Number(config.temperature ?? 0.3),
         max_tokens: Number(config.maxTokens || 4096),
-        stream: true,
-        stream_options: { include_usage: true },
+        ...(isNativeRuntime()
+          ? { stream: false }
+          : { stream: true, stream_options: { include_usage: true } }),
       }),
       signal,
     });
@@ -160,8 +171,9 @@ export async function chatWithTools({ config, messages, tools, onDelta, signal }
     messages,
     temperature: Number(config.temperature ?? 0.3),
     max_tokens: Number(config.maxTokens || 4096),
-    stream: true,
-    stream_options: { include_usage: true },
+    ...(isNativeRuntime()
+      ? { stream: false }
+      : { stream: true, stream_options: { include_usage: true } }),
   };
   if (Array.isArray(tools) && tools.length) {
     body.tools = tools;

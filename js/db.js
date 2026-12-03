@@ -4,7 +4,7 @@ import { makePasswordRecord, verifyPassword } from './crypto.js';
 import { uid, monthKey, isValidEmail, toast } from './util.js';
 import { AVATAR_IDS, randomAvatarId } from './avatars.js';
 
-export const APP_VERSION = '10.0.0';
+export const APP_VERSION = '11.0.0';
 export const APP_NAME = 'Code';
 
 /* 管理员引导账号：源码中只保留编码后的邮箱与密码哈希，不保存明文密码。 */

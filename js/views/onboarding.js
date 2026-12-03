@@ -17,11 +17,14 @@ export function renderOnboarding(root, { onComplete } = {}) {
             <p>AI 编程助手 · AI Coding Assistant</p>
           </div>
         </div>
-        <p class="auth-sub">首次使用，请选择语言与界面风格。保存后不再提示，之后可在设置中修改。<br/>Choose your AI language and theme. You can change them later in Settings.</p>
+        <p class="auth-sub">首次使用，请选择语言与界面风格。默认「自动」会跟随你输入的语言回复。保存后不再提示，之后可在设置中修改。<br/>Choose your AI language and theme. "Auto" replies in the language you type. You can change them later in Settings.</p>
 
         <div class="setup-block">
           <div class="setup-label">AI 回复语言 / AI response language</div>
           <div class="language-grid" id="setup-languages">
+            <button class="language-option ${language === 'auto' ? 'active' : ''}" data-language="auto" type="button">
+              <strong>自动</strong><span>跟随输入 / Auto</span>
+            </button>
             <button class="language-option ${language === 'zh-CN' ? 'active' : ''}" data-language="zh-CN" type="button">
               <strong>简体中文</strong><span>Simplified Chinese</span>
             </button>

@@ -82,10 +82,11 @@ export function openSettings(root, { onClose, onChanged, onLogout } = {}) {
           <div class="field">
             <label for="pref-language">AI 回复语言 / AI response language</label>
             <select class="input" id="pref-language">
+              <option value="auto" ${language === 'auto' ? 'selected' : ''}>自动跟随输入</option>
               <option value="zh-CN" ${language === 'zh-CN' ? 'selected' : ''}>简体中文</option>
               <option value="en-US" ${language === 'en-US' ? 'selected' : ''}>English</option>
             </select>
-            <p class="section-desc" style="margin:7px 0 0">控制 AI 的默认回复语言，修改后立即用于新消息。</p>
+            <p class="section-desc" style="margin:7px 0 0">默认自动跟随你输入的语言；也可以固定为中文或英文。修改后立即用于新消息。</p>
           </div>
           <div class="theme-grid">
             <button class="theme-card ${theme === 'cool' ? 'active' : ''}" data-theme-choice="cool" type="button">
